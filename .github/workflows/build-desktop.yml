@@ -47,6 +47,29 @@ jobs:
       - name: Fetch pinned upstream and apply Starkgram patches
         shell: bash
         run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/starkgram-desktop-src"
+      - name: Initialize Visual Studio x64 environment (Native Tools)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          # Upstream prepare.py aborts unless run from Native Tools prompt
+          # (requires Platform=x64 etc. set by vcvars). Locate VS, prefer
+          # toolset 14.44 for x64 per upstream docs, export env to later steps.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual Studio with VC tools not found" }
+          Write-Host "Visual Studio: $vs"
+          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          $arg = ""
+          $msvc = Join-Path $vs "VC\Tools\MSVC"
+          if (Get-ChildItem $msvc -Directory -Filter "14.44*" -ErrorAction SilentlyContinue) { $arg = "-vcvars_ver=14.44" }
+          Write-Host "vcvars64.bat $arg"
+          $envDump = cmd /c "`"$vcvars`" $arg >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed" }
+          foreach ($line in $envDump) {
+            if ($line -match '^([^=]+)=(.*)$' -and $matches[1] -notmatch '^(_|.*\()') {
+              "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
       - name: Build (upstream documented route)
         shell: bash
         run: |
@@ -55,7 +78,8 @@ jobs:
           cd "$RUNNER_TEMP/starkgram-desktop-src"
           git submodule update --init --recursive
           if [ "${{ matrix.platform }}" = windows ]; then
-            cmd //c "Telegram\\build\\prepare\\win.bat"
+            echo "Platform=$Platform VCToolsVersion=${VCToolsVersion:-}"
+            cmd //c "where cl && Telegram\\build\\prepare\\win.bat"
             cd Telegram
             cmd //c "configure.bat x64 -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH"
             cd ..
@@ -74,15 +98,18 @@ jobs:
           set -euo pipefail
           mkdir -p build-output
           asset="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-${{ matrix.platform }}.zip"
-          python3 - "$RUNNER_TEMP/starkgram-desktop-src/out" "build-output/$asset" <<'PY'
-          import pathlib, sys, zipfile
-          src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          if [ "${{ matrix.platform }}" = windows ]; then raw="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-windows.exe"; inner="Starkgram.exe"; else raw="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-linux"; inner="Starkgram"; fi
+          python3 - "$RUNNER_TEMP/starkgram-desktop-src/out" "build-output/$asset" "build-output/$raw" "$inner" <<'PY'
+          import pathlib, shutil, sys, zipfile
+          src, dst, raw, inner = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4]
           bins = [p for p in src.rglob('*') if p.is_file() and p.name.lower() in ('telegram.exe','telegram','starkgram.exe','starkgram')]
           if not bins: raise SystemExit('Starkgram binary not found')
+          bins.sort(key=lambda p: (p.name.lower().startswith('starkgram'), p.stat().st_size), reverse=True)
           with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
-              for p in bins: z.write(p, p.name)
+              z.write(bins[0], inner)
+          shutil.copyfile(bins[0], raw)
           PY
-          cd build-output && sha256sum "$asset" > "$asset.sha256" && ls -lh
+          cd build-output && sha256sum "$asset" "$raw" > SHA256SUMS-${{ matrix.platform }}.txt && ls -lh
       - uses: actions/upload-artifact@v4
         with:
           name: starkgram-desktop-${{ matrix.platform }}
