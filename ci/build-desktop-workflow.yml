@@ -98,15 +98,18 @@ jobs:
           set -euo pipefail
           mkdir -p build-output
           asset="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-${{ matrix.platform }}.zip"
-          python3 - "$RUNNER_TEMP/starkgram-desktop-src/out" "build-output/$asset" <<'PY'
-          import pathlib, sys, zipfile
-          src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          if [ "${{ matrix.platform }}" = windows ]; then raw="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-windows.exe"; inner="Starkgram.exe"; else raw="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-linux"; inner="Starkgram"; fi
+          python3 - "$RUNNER_TEMP/starkgram-desktop-src/out" "build-output/$asset" "build-output/$raw" "$inner" <<'PY'
+          import pathlib, shutil, sys, zipfile
+          src, dst, raw, inner = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4]
           bins = [p for p in src.rglob('*') if p.is_file() and p.name.lower() in ('telegram.exe','telegram','starkgram.exe','starkgram')]
           if not bins: raise SystemExit('Starkgram binary not found')
+          bins.sort(key=lambda p: (p.name.lower().startswith('starkgram'), p.stat().st_size), reverse=True)
           with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
-              for p in bins: z.write(p, p.name)
+              z.write(bins[0], inner)
+          shutil.copyfile(bins[0], raw)
           PY
-          cd build-output && sha256sum "$asset" > "$asset.sha256" && ls -lh
+          cd build-output && sha256sum "$asset" "$raw" > SHA256SUMS-${{ matrix.platform }}.txt && ls -lh
       - uses: actions/upload-artifact@v4
         with:
           name: starkgram-desktop-${{ matrix.platform }}
