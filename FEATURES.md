@@ -1,16 +1,16 @@
 # Starkgram Desktop (Windows + Linux) — checklist
 
-Base pinnata: AyuGram Desktop `dev` `b4ae06c3e4b9831027c863e5dbb0a70fe8b66404`
+Base GPL pinnata: commit `b4ae06c3e4b9831027c863e5dbb0a70fe8b66404`
 (2026-12-15), GPL-3.0, fork C++/Qt di Telegram Desktop.
 Stato: `[ ]` da implementare, `[~]` presente/integrata nel codice ma non
 compilata/provata su Windows e Linux, `[x]` compilata e provata su entrambi.
 Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
 
-## A. Funzioni AyuGram Desktop già nella base (rinomina visibile Starkgram)
+## A. Funzioni desktop già nella base (nome visibile: Starkgram)
 - [~] Ghost Mode granulare (letto, storie, online, typing, upload, lock opzioni)
 - [~] Messaggi eliminati/modificati conservati, marchi, vista cronologia
 - [~] Filtri regex e shadow ban locale
-- [~] StarkForward (ex AyuForward) e rimozione restrizioni copia/salvataggio
+- [~] StarkForward e rimozione restrizioni copia/salvataggio
 - [~] Aspetto: bolle, avatar, font, icone, temi/sfondi, storie/canali simili
 - [~] Menu contestuali e composer configurabili
 - [~] Premium locale lato client (limiti server invariati)
@@ -50,10 +50,10 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       in-app, marker/probe rigorosi anti-video/GIF/sticker altrui
 - [~] Album sticker audio (crea/rinomina/elimina/sposta/importa/riproduci/elimina sticker): sezione dedicata crea/rinomina/elimina/
       sposta, album esistente o nuovo, mai un album per sticker
-- [~] Compatibilità marker/filename vecchi AyuGram + nuovi Starkgram
+- [~] Compatibilità silenziosa marker/filename vecchi + nuovi Starkgram (nome vecchio mai mostrato)
 - [~] Badge profilo Starkgram (segnale recente/bio, no telemetria): proprio toggle; altri solo segnale
       recente verificato ≤15 min o marker bio Starkgram🎧
-      (vecchio AyuGram🎧 riconosciuto), mai falso "non sta usando"
+      (vecchio marker bio riconosciuto in silenzio, mai mostrato), mai falso "non sta usando"
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa
@@ -67,9 +67,9 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
 
 ## Regole
 - Nome visibile: **Starkgram** ovunque. Identificatori interni/chiavi
-  impostazioni possono restare `Ayu*` se rinominarli rischia perdita dati;
-  va dichiarato, non nascosto.
-- Attribuzioni AyuGram Desktop/Telegram e licenza GPL mantenute.
+  impostazioni legacy restano solo nel codice se rinominarli rischia
+  perdita dati; mai mostrati all'utente, dichiarati nel report.
+- Attribuzione legale GPL mantenuta in `UPSTREAM.md` e nel footer README.
 - Build solo manuali (`workflow_dispatch`), release
   `starkgram-desktop-build-<n>-by-nikush`.
 - Credenziali Telegram solo secrets CI, mai in repo/log.

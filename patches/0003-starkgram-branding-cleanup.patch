@@ -1,0 +1,43 @@
+diff --git a/Telegram/Resources/langs/lang.strings b/Telegram/Resources/langs/lang.strings
+--- a/Telegram/Resources/langs/lang.strings
++++ b/Telegram/Resources/langs/lang.strings
+@@ -9692,5 +9692,5 @@
+ "ayu_IconDiscord" = "Discord";
+ "ayu_IconSpotify" = "Spotify";
+ "ayu_IconExtera" = "extera";
+-"ayu_IconAyuTyan" = "AyuTyan";
++"ayu_IconAyuTyan" = "Starkgram Chan";
+ "ayu_WALMode" = "Enable WAL mode";
+@@ -9730,5 +9730,5 @@
+ "ayu_MutualContactInfo" = "This contact is mutual.";
+ "ayu_SessionInfoOfficialApp" = "Official app";
+-"ayu_SettingsWatermark" = "Starkgram is developed and maintained by Radolyn Labs.";
++"ayu_SettingsWatermark" = "Starkgram by Nikush.";
+ "ayu_SettingsDescription" = "Telegram Desktop fork focused on customization and ToS-breaking features.";
+ "ayu_ConfirmationSticker" = "Do you want to send this sticker?";
+@@ -9740,4 +9740,4 @@
+ "ayu_IntroAbout" = "Welcome to the Starkgram.\nMake Telegram your own.";
+ "ayu_AboutText1" = "ToS breaking Telegram client based on {api_link}.";
+-"ayu_UpdateStarkgram" = "Update Starkgram";
++"ayu_UpdateAyuGram" = "Update Starkgram";
+ "ayu_UtilityRestartRequired" = "The app will close in 5 seconds.";
+diff --git a/Telegram/SourceFiles/ayu/starkgram.cpp b/Telegram/SourceFiles/ayu/starkgram.cpp
+--- a/Telegram/SourceFiles/ayu/starkgram.cpp
++++ b/Telegram/SourceFiles/ayu/starkgram.cpp
+@@ -74,5 +74,5 @@ const Entry kEntries[] = {
+ 	{"move_sticker","Sposta in altro album","Move to another album","Переместить в другой альбом"},
+ 	{"delete_sticker","Elimina sticker","Delete sticker","Удалить стикер"},
+-	{"invalid_sticker","Sticker audio non valido: serve .webm con marker Starkgram/AyuGram, max 3 secondi","Invalid audio sticker: needs .webm with Starkgram/AyuGram marker, max 3 seconds","Недействительный аудио-стикер: нужен .webm с маркером, макс. 3 секунды"},
++	{"invalid_sticker","Sticker audio non valido: serve .webm con marker Starkgram, max 3 secondi","Invalid audio sticker: needs .webm with Starkgram marker, max 3 seconds","Недействительный аудио-стикер: нужен .webm с маркером Starkgram, макс. 3 секунды"},
+ 	{"restore_streak","Ripristina streak entro mezzanotte","Restore streak before midnight","Восстановить серию до полуночи"},
+ 	{"add_streak","Aggiungi streak","Add streak","Добавить серию"},
+diff --git a/Telegram/SourceFiles/history/history_item_helpers.cpp b/Telegram/SourceFiles/history/history_item_helpers.cpp
+--- a/Telegram/SourceFiles/history/history_item_helpers.cpp
++++ b/Telegram/SourceFiles/history/history_item_helpers.cpp
+@@ -1486,5 +1486,5 @@ bool CanHoldItemNotification(not_null<const HistoryItem*> item) {
+-	const auto siteLink = u"https://t.me/AyuGramReleases"_q;
++	const auto siteLink = u"https://github.com/Nikushh/Starkgram-Desktop/releases"_q;
+ 	auto result = TextWithEntities{
+ 		tr::lng_message_unsupported(tr::now, lt_link, siteLink)
+ 			.replace(u"Telegram"_q, u"Starkgram"_q)
+ 	};

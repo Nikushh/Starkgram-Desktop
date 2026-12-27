@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="${1:-$ROOT/upstream/AyuGramDesktop}"
+DEST="${1:-$ROOT/upstream/starkgram-desktop-src}"
 COMMIT="b4ae06c3e4b9831027c863e5dbb0a70fe8b66404"
 if [ ! -d "$DEST/.git" ]; then
   mkdir -p "$(dirname "$DEST")"

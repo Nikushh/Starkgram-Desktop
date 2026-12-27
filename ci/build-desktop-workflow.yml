@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - run: bash ci/check.sh
-      - run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/AyuGramDesktop"
+      - run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/starkgram-desktop-src"
   build:
     if: inputs.mode == 'build'
     strategy:
@@ -46,13 +46,13 @@ jobs:
         with: {persist-credentials: false}
       - name: Fetch pinned upstream and apply Starkgram patches
         shell: bash
-        run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/AyuGramDesktop"
+        run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/starkgram-desktop-src"
       - name: Build (upstream documented route)
         shell: bash
         run: |
           set -euo pipefail
           test -n "$TELEGRAM_API_ID" && test -n "$TELEGRAM_API_HASH"
-          cd "$RUNNER_TEMP/AyuGramDesktop"
+          cd "$RUNNER_TEMP/starkgram-desktop-src"
           git submodule update --init --recursive
           if [ "${{ matrix.platform }}" = windows ]; then
             cmd //c "Telegram\\build\\prepare\\win.bat"
@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           mkdir -p build-output
           asset="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-${{ matrix.platform }}.zip"
-          python3 - "$RUNNER_TEMP/AyuGramDesktop/out" "build-output/$asset" <<'PY'
+          python3 - "$RUNNER_TEMP/starkgram-desktop-src/out" "build-output/$asset" <<'PY'
           import pathlib, sys, zipfile
           src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
           bins = [p for p in src.rglob('*') if p.is_file() and p.name.lower() in ('telegram.exe','telegram','starkgram.exe','starkgram')]
