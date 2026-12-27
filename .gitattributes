@@ -1,0 +1,4 @@
+# Binary icon diffs inside patches break if checkout converts LF->CRLF (Windows)
+patches/*.patch binary
+*.sh text eol=lf
+*.yml text eol=lf

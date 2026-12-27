@@ -61,6 +61,10 @@ jobs:
             cd ..
             cmake --build out --config Release --target Telegram
           else
+            # Upstream prepare/linux.sh runs `poetry install` (exit 127 if absent)
+            pipx install poetry || python3 -m pip install --user poetry
+            export PATH="$HOME/.local/bin:$PATH"
+            poetry --version
             ./Telegram/build/prepare/linux.sh
             docker run --rm -u "$(id -u)" -v "$PWD:/usr/src/tdesktop" ghcr.io/telegramdesktop/tdesktop/centos_env:latest /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID="$TELEGRAM_API_ID" -D TDESKTOP_API_HASH="$TELEGRAM_API_HASH"
           fi

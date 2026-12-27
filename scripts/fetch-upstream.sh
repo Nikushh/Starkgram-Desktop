@@ -14,6 +14,13 @@ test "$(git -C "$DEST" rev-parse HEAD)" = "$COMMIT"
 for patch in "$ROOT"/patches/*.patch; do
   [ -e "$patch" ] || continue
   echo "Applying $(basename "$patch")"
-  git -C "$DEST" apply --check "$patch"
-  git -C "$DEST" apply "$patch"
+  # Windows checkout may convert patch LF->CRLF, which corrupts GIT binary
+  # patch headers ("header lacks filename information"). Base85 binary
+  # literals never contain CR, so stripping CR is safe. .gitattributes
+  # also marks patches binary; this is belt-and-braces for old checkouts.
+  tmp_patch="$(mktemp)"
+  tr -d '\r' < "$patch" > "$tmp_patch"
+  git -C "$DEST" apply --check "$tmp_patch"
+  git -C "$DEST" apply "$tmp_patch"
+  rm -f "$tmp_patch"
 done
