@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/starkgram-logo-source.jpg" alt="Starkgram" width="420">
+  <img src="assets/starkgram-logo.jpg" alt="Starkgram" width="420">
 </p>
 
 <h1 align="center">Starkgram Desktop</h1>
@@ -19,7 +19,7 @@
 </p>
 
 > ⚠️ **Honest status:** Starkgram Desktop is work in progress. The features
-> below are implemented in code (patches `0001`–`0003` on a pinned GPL
+> below are implemented in code (patches `0001`–`0004` on a pinned GPL
 > base), but **no build has been tested on real Windows/Linux yet**.
 > Published ≠ compiled ≠ tested. First public builds will land in
 > [Releases](https://github.com/Nikushh/Starkgram-Desktop/releases).

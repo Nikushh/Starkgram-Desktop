@@ -60,15 +60,18 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
 
 ## Icona
 - [~] Logo Starkgram fornito da Emanuele in
-      `assets/starkgram-logo-source.jpg` (emblema + lettering);
+      `assets/starkgram-logo.jpg` (emblema + lettering);
       icone desktop derivate in `assets/icon/` (PNG 16–1024, `.ico`
       Windows), crop centrato sull'emblema perché il lettering è
       illeggibile a piccole dimensioni. Collegata a icon256.ico/png Windows/Linux in patch 0001; e, in una patch iOS successiva, all'icona iOS.
 
 ## Regole
-- Nome visibile: **Starkgram** ovunque. Identificatori interni/chiavi
-  impostazioni legacy restano solo nel codice se rinominarli rischia
-  perdita dati; mai mostrati all'utente, dichiarati nel report.
+- Nome visibile: **Starkgram** ovunque. Patch 0004 rinomina anche
+  file/cartelle/classi/chiavi interni in Starkgram*;
+  i vecchi nomi restano solo in righe licenza/attribuzione, URL di
+  provenienza e compatibilità silenziosa (marker sticker/bio,
+  deep-link e migrazione settings/database/lingue: legge i vecchi
+  file, scrive i nuovi).
 - Attribuzione legale GPL mantenuta in `UPSTREAM.md` e nel footer README.
 - Build solo manuali (`workflow_dispatch`), release
   `starkgram-desktop-build-<n>-by-nikush`.
