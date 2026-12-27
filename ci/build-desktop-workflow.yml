@@ -1,0 +1,83 @@
+name: Starkgram Desktop
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: check or build
+        required: true
+        default: check
+        type: choice
+        options: [check, build]
+      build_number:
+        description: Starkgram desktop build number
+        required: true
+        default: "1"
+permissions:
+  contents: write
+concurrency:
+  group: starkgram-desktop
+  cancel-in-progress: false
+jobs:
+  check:
+    if: inputs.mode == 'check'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: bash ci/check.sh
+      - run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/AyuGramDesktop"
+  build:
+    if: inputs.mode == 'build'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: ubuntu-latest
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    env:
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Fetch pinned upstream and apply Starkgram patches
+        shell: bash
+        run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/AyuGramDesktop"
+      - name: Build (upstream documented route)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$TELEGRAM_API_ID" && test -n "$TELEGRAM_API_HASH"
+          cd "$RUNNER_TEMP/AyuGramDesktop"
+          if [ "${{ matrix.platform }}" = windows ]; then
+            ./Telegram/configure.bat x64 -D TDESKTOP_API_ID="$TELEGRAM_API_ID" -D TDESKTOP_API_HASH="$TELEGRAM_API_HASH"
+            cmake --build out --config Release --target Telegram
+          else
+            ./Telegram/build/prepare/linux.sh
+            cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DTDESKTOP_API_ID="$TELEGRAM_API_ID" -DTDESKTOP_API_HASH="$TELEGRAM_API_HASH"
+            cmake --build out --target Telegram
+          fi
+      - name: Package release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build-output
+          asset="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-${{ matrix.platform }}.zip"
+          python3 - "$RUNNER_TEMP/AyuGramDesktop/out" "build-output/$asset" <<'PY'
+          import pathlib, sys, zipfile
+          src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          bins = [p for p in src.rglob('*') if p.is_file() and p.name.lower() in ('telegram.exe','telegram','starkgram.exe','starkgram')]
+          if not bins: raise SystemExit('Starkgram binary not found')
+          with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+              for p in bins: z.write(p, p.name)
+          PY
+          cd build-output && sha256sum "$asset" > "$asset.sha256" && ls -lh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starkgram-desktop-${{ matrix.platform }}
+          path: build-output/*
+          retention-days: 3
