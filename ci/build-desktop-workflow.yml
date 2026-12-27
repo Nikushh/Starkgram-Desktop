@@ -53,13 +53,16 @@ jobs:
           set -euo pipefail
           test -n "$TELEGRAM_API_ID" && test -n "$TELEGRAM_API_HASH"
           cd "$RUNNER_TEMP/AyuGramDesktop"
+          git submodule update --init --recursive
           if [ "${{ matrix.platform }}" = windows ]; then
-            ./Telegram/configure.bat x64 -D TDESKTOP_API_ID="$TELEGRAM_API_ID" -D TDESKTOP_API_HASH="$TELEGRAM_API_HASH"
+            cmd //c "Telegram\\build\\prepare\\win.bat"
+            cd Telegram
+            cmd //c "configure.bat x64 -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH"
+            cd ..
             cmake --build out --config Release --target Telegram
           else
             ./Telegram/build/prepare/linux.sh
-            cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DTDESKTOP_API_ID="$TELEGRAM_API_ID" -DTDESKTOP_API_HASH="$TELEGRAM_API_HASH"
-            cmake --build out --target Telegram
+            docker run --rm -u "$(id -u)" -v "$PWD:/usr/src/tdesktop" ghcr.io/telegramdesktop/tdesktop/centos_env:latest /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID="$TELEGRAM_API_ID" -D TDESKTOP_API_HASH="$TELEGRAM_API_HASH"
           fi
       - name: Package release asset
         shell: bash
@@ -81,3 +84,24 @@ jobs:
           name: starkgram-desktop-${{ matrix.platform }}
           path: build-output/*
           retention-days: 3
+
+  release:
+    if: inputs.mode == 'build'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: build-output
+          merge-multiple: true
+      - name: Publish GitHub Release
+        run: |
+          set -euo pipefail
+          ls -lh build-output
+          tag="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush"
+          gh release create "$tag" build-output/* --repo "$GITHUB_REPOSITORY" --title "$tag" --notes "Starkgram Desktop Windows + Linux build ${BUILD_NUMBER} by Nikush. Untested until verified on real Windows/Linux." || gh release upload "$tag" build-output/* --repo "$GITHUB_REPOSITORY" --clobber

@@ -33,22 +33,22 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       elimina singolo o tutti di quella chat
 - [~] Menu Starkgram (sezioni esistenti ricercabili + Starkgram it/en/ru; ricerca in lingua attiva) con ricerca funzione; lingua = lingua
       Telegram, it/en/ru completi (italiano primo), fallback inglese
-- [ ] New Year mode desktop (aurora/frosted/neve equivalente)
-- [ ] Countdown Capodanno/lunare/Nowruz equivalente desktop
+- [~] New Year mode desktop (dialogo neve/aurora + toggle; overlay in-chat da provare) (aurora/frosted/neve equivalente)
+- [~] Countdown Capodanno/lunare/Nowruz equivalente desktop
       (tray/notifica, limiti dichiarati)
-- [ ] Streaks locali + ripristino entro mezzanotte
-- [ ] Login QR visibile, tap bandiera paese, transizioni auth fluide
-- [ ] Trascrizione vocali on-device senza Premium, mai server se attiva;
+- [~] Streaks locali (dialogo aggiungi/ripristina entro mezzanotte) + ripristino entro mezzanotte
+- [~] Login QR visibile (nativo desktop, toggle Starkgram agganciato intro, default ON), tap bandiera paese, transizioni auth fluide
+- [~] Trascrizione vocali (toggle agganciato motore speech desktop, mai server se attiva) on-device senza Premium, mai server se attiva;
       modello assente dichiarato onestamente
-- [ ] Prevenzione azioni accidentali equivalente desktop
-- [ ] Fix clipping sfondo canale/profilo, gap riordino gifts,
+- [~] Prevenzione azioni (conferme distruttive cronologia/album/sticker + conferma repeat >50) accidentali equivalente desktop
+- [ ] Fix clipping (verifica desktop pendente: nessun hook sicuro trovato nella base, da provare su device) sfondo canale/profilo, gap riordino gifts,
       regular visual gifts visibili
-- [ ] Barra formattazione/font su tutto il messaggio
-- [~] Invio multiplo 1–999 (da menu Ripeti, conferma >50, 0,4s; stop/progresso UI da completare): conferma >50, stop/progresso, forward mai
+- [~] Barra formattazione (toolbar flottante composer B/I/U/S/spoiler/mono/citazione/codice su tutto il testo)/font su tutto il messaggio
+- [~] Invio multiplo 1–999 (da menu Ripeti, conferma >50, 0,4s; stop/progresso UI QProgressDialog): conferma >50, stop/progresso, forward mai
       ripetuti, Ghost/silent per copia, limiti flood rispettati
-- [ ] Sticker animati con audio max esattamente 3s, creazione solo
+- [~] Sticker animati con audio (import/creazione da .webm marker in album, riproduzione; export editor nativo da provare) max esattamente 3s, creazione solo
       in-app, marker/probe rigorosi anti-video/GIF/sticker altrui
-- [ ] Album sticker audio: sezione dedicata crea/rinomina/elimina/
+- [~] Album sticker audio (crea/rinomina/elimina/sposta/importa/riproduci/elimina sticker): sezione dedicata crea/rinomina/elimina/
       sposta, album esistente o nuovo, mai un album per sticker
 - [~] Compatibilità marker/filename vecchi AyuGram + nuovi Starkgram
 - [~] Badge profilo Starkgram (segnale recente/bio, no telemetria): proprio toggle; altri solo segnale

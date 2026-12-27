@@ -1,0 +1,553 @@
+diff --git a/Telegram/SourceFiles/api/api_transcribes.cpp b/Telegram/SourceFiles/api/api_transcribes.cpp
+index 159bbafaa..7d85771a1 100644
+--- a/Telegram/SourceFiles/api/api_transcribes.cpp
++++ b/Telegram/SourceFiles/api/api_transcribes.cpp
+@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "spellcheck/spellcheck_types.h"
+ #include "ui/layers/generic_box.h"
+ #include "window/window_session_controller.h"
++#include "ayu/ayu_settings.h"
+ 
+ namespace Api {
+ namespace {
+@@ -161,6 +162,10 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
+ 	if (i == _map.end()) {
+ 		if (onDevice(item)) {
+ 			transcribeLocally(item);
++		} else if (AyuSettings::getInstance().starkOnDeviceTranscription()) {
++			// Starkgram: never fall back to the server; local model
++			// unavailable is declared via the dictation settings box.
++			ShowDictationSettings(item);
+ 		} else {
+ 			load(item);
+ 		}
+diff --git a/Telegram/SourceFiles/ayu/ayu_settings.h b/Telegram/SourceFiles/ayu/ayu_settings.h
+index f2d4f6cd4..cb15a7284 100644
+--- a/Telegram/SourceFiles/ayu/ayu_settings.h
++++ b/Telegram/SourceFiles/ayu/ayu_settings.h
+@@ -698,7 +698,7 @@ private:
+ 	rpl::variable<bool> _starkNewYearMode = false;
+ 	rpl::variable<bool> _starkCountdown = false;
+ 	rpl::variable<bool> _starkStreaks = false;
+-	rpl::variable<bool> _starkQrSignIn = false;
++	rpl::variable<bool> _starkQrSignIn = true;
+ 	rpl::variable<bool> _starkOnDeviceTranscription = false;
+ 	rpl::variable<bool> _starkFormatToolbar = false;
+ 	rpl::variable<bool> _starkAudioStickers = false;
+diff --git a/Telegram/SourceFiles/ayu/starkgram.cpp b/Telegram/SourceFiles/ayu/starkgram.cpp
+index d8451599d..b1a7674e7 100644
+--- a/Telegram/SourceFiles/ayu/starkgram.cpp
++++ b/Telegram/SourceFiles/ayu/starkgram.cpp
+@@ -25,6 +25,14 @@
+ #include <QDialogButtonBox>
+ #include <QPushButton>
+ #include <QLabel>
++#include <QFileDialog>
++#include <QHBoxLayout>
++#include <QPainter>
++#include <QProgressDialog>
++#include <QRandomGenerator>
++#include <QTextEdit>
++#include <QTimer>
++#include <QToolButton>
+ 
+ namespace Starkgram {
+ namespace {
+@@ -53,6 +61,28 @@ const Entry kEntries[] = {
+ 	{"new_year","Modalità Capodanno","New Year mode","Новогодний режим"},
+ 	{"format_toolbar","Barra formattazione tutto il messaggio","Whole-message format toolbar","Панель форматирования всего сообщения"},
+ 	{"repeat_send","Invio multiplo fino a 999","Repeat send up to 999","Повторная отправка до 999"},
++	{"private_chats","Chat private","Private chats","Личные чаты"},
++	{"bots","Bot","Bots","Боты"},
++	{"groups","Gruppi","Groups","Группы"},
++	{"supergroups","Supergruppi","Supergroups","Супергруппы"},
++	{"channels","Canali","Channels","Каналы"},
++	{"blocked","Utenti bloccati","Blocked users","Заблокированные"},
++	{"own_saved","Propri / Messaggi salvati","Own / Saved Messages","Свои / Избранное"},
++	{"unknown","Sconosciuti","Unknown","Неизвестные"},
++	{"delete_single","Elimina questo messaggio salvato","Delete this saved message","Удалить это сохранённое сообщение"},
++	{"open_chat_history","Apri messaggi salvati","Open saved messages","Открыть сохранённые сообщения"},
++	{"create_album","Crea album","Create album","Создать альбом"},
++	{"rename_album","Rinomina album","Rename album","Переименовать альбом"},
++	{"delete_album","Elimina album","Delete album","Удалить альбом"},
++	{"import_sticker","Crea/importa sticker audio (.webm, max 3s)","Create/import audio sticker (.webm, max 3s)","Создать/импортировать аудио-стикер (.webm, макс. 3 с)"},
++	{"play_sticker","Riproduci sticker audio","Play audio sticker","Воспроизвести аудио-стикер"},
++	{"move_sticker","Sposta in altro album","Move to another album","Переместить в другой альбом"},
++	{"delete_sticker","Elimina sticker","Delete sticker","Удалить стикер"},
++	{"invalid_sticker","Sticker audio non valido: serve .webm con marker Starkgram/AyuGram, max 3 secondi","Invalid audio sticker: needs .webm with Starkgram/AyuGram marker, max 3 seconds","Недействительный аудио-стикер: нужен .webm с маркером, макс. 3 секунды"},
++	{"restore_streak","Ripristina streak entro mezzanotte","Restore streak before midnight","Восстановить серию до полуночи"},
++	{"add_streak","Aggiungi streak","Add streak","Добавить серию"},
++	{"transcription","Trascrizione vocali sul dispositivo (mai server)","On-device voice transcription (never server)","Локальная расшифровка голосовых (без сервера)"},
++	{"stop_repeat","Ferma invio multiplo","Stop repeat send","Остановить повторную отправку"},
+ 	{"qr_signin","Accedi con codice QR","Sign in with QR code","Войти по QR-коду"},
+ };
+ 
+@@ -133,37 +163,48 @@ void CheckForUpdates(QWidget *parent) {
+ 	});
+ }
+ 
+-void ShowSavedHistoryByChat(QWidget *parent, qint64 userId) {
+-	const auto summaries = AyuDatabase::getSavedDialogSummaries(userId);
+-	QDialog dialog(parent);
+-	dialog.setWindowTitle(Tr(u"saved_by_chat"_q));
+-	auto *layout = new QVBoxLayout(&dialog);
+-	auto *list = new QListWidget(&dialog);
+-	for (const auto &sum : summaries) {
+-		auto *item = new QListWidgetItem(
+-			QString::number(sum.dialogId) + u" — "_q
+-				+ Tr(u"deleted_edited"_q).arg(sum.deletedCount).arg(sum.editedCount),
+-			list);
+-		item->setData(Qt::UserRole, QVariant::fromValue<qint64>(sum.dialogId));
+-	}
+-	layout->addWidget(list);
+-	auto *buttons = new QDialogButtonBox(&dialog);
+-	auto *remove = buttons->addButton(Tr(u"delete_chat_history"_q), QDialogButtonBox::DestructiveRole);
+-	buttons->addButton(QDialogButtonBox::Close);
+-	layout->addWidget(buttons);
+-	QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
+-		const auto *item = list->currentItem();
+-		if (!item) return;
+-		if (QMessageBox::question(&dialog, u"Starkgram"_q, Tr(u"confirm_delete"_q))
+-				!= QMessageBox::Yes) {
+-			return;
+-		}
+-		AyuDatabase::clearSavedHistoryForDialog(
+-			userId, item->data(Qt::UserRole).toLongLong());
+-		delete list->takeItem(list->currentRow());
+-	});
+-	QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+-	dialog.exec();
++void ShowSavedHistoryByChat(QWidget *parent, qint64 userId, const QVector<SavedChatRow> &rows) {
++ QDialog dialog(parent); dialog.setWindowTitle(Tr(u"saved_by_chat"_q)); dialog.resize(560,520);
++ auto *layout=new QVBoxLayout(&dialog); auto *list=new QListWidget(&dialog);
++ const QStringList order={u"private_chats"_q,u"bots"_q,u"groups"_q,u"supergroups"_q,u"channels"_q,u"blocked"_q,u"own_saved"_q,u"unknown"_q};
++ for(const auto &sec:order){ bool any=false; for(const auto &r:rows) if(r.section==sec) any=true; if(!any) continue;
++  auto *head=new QListWidgetItem(Tr(sec),list); head->setFlags(Qt::NoItemFlags);
++  auto font=head->font(); font.setBold(true); head->setFont(font);
++  for(const auto &r:rows){ if(r.section!=sec) continue;
++   auto *item=new QListWidgetItem(r.name+u" — "_q+Tr(u"deleted_edited"_q).arg(r.deletedCount).arg(r.editedCount),list);
++   item->setData(Qt::UserRole,QVariant::fromValue<qint64>(r.dialogId)); } }
++ layout->addWidget(list);
++ auto *buttons=new QDialogButtonBox(&dialog);
++ auto *open=buttons->addButton(Tr(u"open_chat_history"_q),QDialogButtonBox::ActionRole);
++ auto *remove=buttons->addButton(Tr(u"delete_chat_history"_q),QDialogButtonBox::DestructiveRole);
++ buttons->addButton(QDialogButtonBox::Close); layout->addWidget(buttons);
++ auto currentDialog=[&]{ const auto *i=list->currentItem(); return i?i->data(Qt::UserRole).toLongLong():qint64(0); };
++ QObject::connect(open,&QPushButton::clicked,&dialog,[&]{
++  const auto dialogId=currentDialog(); if(!dialogId) return;
++  QDialog inner(&dialog); inner.setWindowTitle(Tr(u"saved_by_chat"_q)); inner.resize(560,520);
++  auto *il=new QVBoxLayout(&inner); auto *msgs=new QListWidget(&inner);
++  for(const auto &m:AyuDatabase::getAllDeletedForDialog(userId,dialogId)){
++   auto *i=new QListWidgetItem(u"🗑 "_q+QString::fromStdString(m.text).left(120),msgs);
++   i->setData(Qt::UserRole,QVariant::fromValue<qint64>(m.messageId)); i->setData(Qt::UserRole+1,0); }
++  for(const auto &m:AyuDatabase::getAllEditedForDialog(userId,dialogId)){
++   auto *i=new QListWidgetItem(u"✏️ "_q+QString::fromStdString(m.text).left(120),msgs);
++   i->setData(Qt::UserRole,QVariant::fromValue<qint64>(m.fakeId)); i->setData(Qt::UserRole+1,1); }
++  il->addWidget(msgs); auto *ib=new QDialogButtonBox(&inner);
++  auto *del=ib->addButton(Tr(u"delete_single"_q),QDialogButtonBox::DestructiveRole);
++  ib->addButton(QDialogButtonBox::Close); il->addWidget(ib);
++  QObject::connect(del,&QPushButton::clicked,&inner,[&]{
++   const auto *i=msgs->currentItem(); if(!i) return;
++   if(QMessageBox::question(&inner,u"Starkgram"_q,Tr(u"confirm_delete"_q))!=QMessageBox::Yes) return;
++   if(i->data(Qt::UserRole+1).toInt()==0) AyuDatabase::removeDeletedMessage(userId,dialogId,i->data(Qt::UserRole).toLongLong());
++   else AyuDatabase::removeEditedMessage(i->data(Qt::UserRole).toLongLong());
++   delete msgs->takeItem(msgs->currentRow()); });
++  QObject::connect(ib,&QDialogButtonBox::rejected,&inner,&QDialog::reject); inner.exec(); });
++ QObject::connect(remove,&QPushButton::clicked,&dialog,[&]{
++  const auto dialogId=currentDialog(); if(!dialogId) return;
++  if(QMessageBox::question(&dialog,u"Starkgram"_q,Tr(u"confirm_delete"_q))!=QMessageBox::Yes) return;
++  AyuDatabase::clearSavedHistoryForDialog(userId,dialogId);
++  delete list->takeItem(list->currentRow()); });
++ QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject); dialog.exec();
+ }
+ 
+ bool IsAudioStickerFilename(const QString &filename) {
+@@ -186,28 +227,73 @@ bool ValidateAudioStickerFile(const QString &path) {
+ }
+ 
+ void ShowAudioStickerAlbums(QWidget *parent) {
+-	const auto path = DataDir() + u"/audio-sticker-albums.json"_q;
+-	QFile file(path);
+-	auto albums = QJsonArray();
+-	if (file.open(QIODevice::ReadOnly)) {
+-		albums = QJsonDocument::fromJson(file.readAll()).array();
+-		file.close();
+-	}
+-	if (albums.isEmpty()) {
+-		albums.append(QJsonObject{{u"name"_q, u"Starkgram Audio"_q}, {u"stickers"_q, QJsonArray()}});
+-	}
+-	QStringList names;
+-	for (const auto &album : albums) names << album.toObject().value(u"name"_q).toString();
+-	bool ok = false;
+-	const auto chosen = QInputDialog::getItem(
+-		parent, Tr(u"audio_albums"_q), Tr(u"audio_albums"_q), names, 0, true, &ok);
+-	if (!ok || chosen.trimmed().isEmpty()) return;
+-	if (!names.contains(chosen)) {
+-		albums.append(QJsonObject{{u"name"_q, chosen}, {u"stickers"_q, QJsonArray()}});
+-	}
+-	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+-		file.write(QJsonDocument(albums).toJson());
+-	}
++ const auto path=DataDir()+u"/audio-sticker-albums.json"_q;
++ auto load=[&]{ QFile file(path); auto a=QJsonArray();
++  if(file.open(QIODevice::ReadOnly)) a=QJsonDocument::fromJson(file.readAll()).array();
++  if(a.isEmpty()) a.append(QJsonObject{{u"name"_q,u"Starkgram Audio"_q},{u"stickers"_q,QJsonArray()}});
++  return a; };
++ auto save=[&](const QJsonArray &a){ QFile file(path);
++  if(file.open(QIODevice::WriteOnly|QIODevice::Truncate)) file.write(QJsonDocument(a).toJson()); };
++ auto albums=load();
++ QDialog dialog(parent); dialog.setWindowTitle(Tr(u"audio_albums"_q)); dialog.resize(560,520);
++ auto *layout=new QVBoxLayout(&dialog); auto *list=new QListWidget(&dialog); layout->addWidget(list);
++ auto refresh=[&]{ list->clear();
++  for(int ai=0;ai<albums.size();++ai){ const auto album=albums[ai].toObject();
++   auto *head=new QListWidgetItem(u"📁 "_q+album.value(u"name"_q).toString(),list);
++   head->setData(Qt::UserRole,ai); head->setData(Qt::UserRole+1,-1);
++   const auto stickers=album.value(u"stickers"_q).toArray();
++   for(int si=0;si<stickers.size();++si){
++    auto *i=new QListWidgetItem(u"  🎧 "_q+stickers[si].toString(),list);
++    i->setData(Qt::UserRole,ai); i->setData(Qt::UserRole+1,si); } } };
++ refresh();
++ auto *row=new QHBoxLayout(); layout->addLayout(row);
++ auto addBtn=[&](const QString &key){ auto *b=new QPushButton(Tr(key),&dialog); row->addWidget(b); return b; };
++ auto *create=addBtn(u"create_album"_q); auto *rename=addBtn(u"rename_album"_q);
++ auto *delAlbum=addBtn(u"delete_album"_q); auto *importBtn=addBtn(u"import_sticker"_q);
++ auto *row2=new QHBoxLayout(); layout->addLayout(row2);
++ auto addBtn2=[&](const QString &key){ auto *b=new QPushButton(Tr(key),&dialog); row2->addWidget(b); return b; };
++ auto *play=addBtn2(u"play_sticker"_q); auto *move=addBtn2(u"move_sticker"_q);
++ auto *delSticker=addBtn2(u"delete_sticker"_q);
++ auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog); layout->addWidget(buttons);
++ auto cur=[&]{ const auto *i=list->currentItem();
++  return i?QPair<int,int>(i->data(Qt::UserRole).toInt(),i->data(Qt::UserRole+1).toInt()):QPair<int,int>(-1,-1); };
++ QObject::connect(create,&QPushButton::clicked,&dialog,[&]{ bool ok=false;
++  const auto name=QInputDialog::getText(&dialog,Tr(u"create_album"_q),Tr(u"create_album"_q),QLineEdit::Normal,QString(),&ok);
++  if(ok&&!name.trimmed().isEmpty()){ albums.append(QJsonObject{{u"name"_q,name.trimmed()},{u"stickers"_q,QJsonArray()}}); save(albums); refresh(); } });
++ QObject::connect(rename,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0) return; bool ok=false;
++  auto album=albums[c.first].toObject();
++  const auto name=QInputDialog::getText(&dialog,Tr(u"rename_album"_q),Tr(u"rename_album"_q),QLineEdit::Normal,album.value(u"name"_q).toString(),&ok);
++  if(ok&&!name.trimmed().isEmpty()){ album[u"name"_q]=name.trimmed(); albums[c.first]=album; save(albums); refresh(); } });
++ QObject::connect(delAlbum,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||albums.size()<=1) return;
++  if(QMessageBox::question(&dialog,u"Starkgram"_q,Tr(u"confirm_delete"_q))!=QMessageBox::Yes) return;
++  albums.removeAt(c.first); save(albums); refresh(); });
++ QObject::connect(importBtn,&QPushButton::clicked,&dialog,[&]{
++  const auto file=QFileDialog::getOpenFileName(&dialog,Tr(u"import_sticker"_q),QString(),u"WebM (*.webm)"_q);
++  if(file.isEmpty()) return;
++  if(!ValidateAudioStickerFile(file)){ QMessageBox::warning(&dialog,u"Starkgram"_q,Tr(u"invalid_sticker"_q)); return; }
++  const auto c=cur(); const auto ai=c.first>=0?c.first:0;
++  const auto destDir=DataDir()+u"/audio-stickers"_q; QDir().mkpath(destDir);
++  const auto dest=destDir+u"/starkgram-audio-sticker-"_q+QString::number(QDateTime::currentMSecsSinceEpoch())+u".webm"_q;
++  if(!QFile::copy(file,dest)){ QMessageBox::warning(&dialog,u"Starkgram"_q,Tr(u"invalid_sticker"_q)); return; }
++  auto album=albums[ai].toObject(); auto stickers=album.value(u"stickers"_q).toArray();
++  stickers.append(dest); album[u"stickers"_q]=stickers; albums[ai]=album; save(albums); refresh(); });
++ QObject::connect(play,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||c.second<0) return;
++  const auto path2=albums[c.first].toObject().value(u"stickers"_q).toArray()[c.second].toString();
++  if(ValidateAudioStickerFile(path2)) QDesktopServices::openUrl(QUrl::fromLocalFile(path2)); });
++ QObject::connect(move,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||c.second<0) return;
++  QStringList names; for(const auto &a:albums) names<<a.toObject().value(u"name"_q).toString();
++  bool ok=false; const auto chosen=QInputDialog::getItem(&dialog,Tr(u"move_sticker"_q),Tr(u"move_sticker"_q),names,c.first,false,&ok);
++  const auto target=names.indexOf(chosen); if(!ok||target<0||target==c.first) return;
++  auto from=albums[c.first].toObject(); auto fs=from.value(u"stickers"_q).toArray();
++  const auto sticker=fs[c.second]; fs.removeAt(c.second); from[u"stickers"_q]=fs; albums[c.first]=from;
++  auto to=albums[target].toObject(); auto ts=to.value(u"stickers"_q).toArray();
++  ts.append(sticker); to[u"stickers"_q]=ts; albums[target]=to; save(albums); refresh(); });
++ QObject::connect(delSticker,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||c.second<0) return;
++  if(QMessageBox::question(&dialog,u"Starkgram"_q,Tr(u"confirm_delete"_q))!=QMessageBox::Yes) return;
++  auto album=albums[c.first].toObject(); auto stickers=album.value(u"stickers"_q).toArray();
++  QFile::remove(stickers[c.second].toString()); stickers.removeAt(c.second);
++  album[u"stickers"_q]=stickers; albums[c.first]=album; save(albums); refresh(); });
++ QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject); dialog.exec();
+ }
+ 
+ void RecordBadgeSignal(qint64 peerId) {
+@@ -230,13 +316,81 @@ QString BadgeTextForPeer(qint64 peerId, const QString &bio) {
+ }
+ 
+ void ShowStreaks(QWidget *parent) {
+-	QSettings settings(DataDir() + u"/streaks.ini"_q, QSettings::IniFormat);
+-	QStringList lines;
+-	for (const auto &key : settings.allKeys()) {
+-		lines << key + u": "_q + settings.value(key).toString();
+-	}
+-	QMessageBox::information(parent, Tr(u"streaks"_q),
+-		lines.isEmpty() ? Tr(u"streaks"_q) : lines.join(u"\n"_q));
++ QSettings settings(DataDir()+u"/streaks.ini"_q,QSettings::IniFormat);
++ QDialog dialog(parent); dialog.setWindowTitle(Tr(u"streaks"_q)); dialog.resize(480,440);
++ auto *layout=new QVBoxLayout(&dialog);
++ layout->addWidget(new QLabel(CountdownText(),&dialog));
++ auto *list=new QListWidget(&dialog); layout->addWidget(list);
++ auto refresh=[&]{ list->clear();
++  for(const auto &key:settings.allKeys())
++   list->addItem(key+u": "_q+settings.value(key).toString()); };
++ refresh();
++ auto *row=new QHBoxLayout(); layout->addLayout(row);
++ auto *add=new QPushButton(Tr(u"add_streak"_q),&dialog); row->addWidget(add);
++ auto *restore=new QPushButton(Tr(u"restore_streak"_q),&dialog); row->addWidget(restore);
++ auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog); layout->addWidget(buttons);
++ QObject::connect(add,&QPushButton::clicked,&dialog,[&]{ bool ok=false;
++  const auto name=QInputDialog::getText(&dialog,Tr(u"add_streak"_q),Tr(u"add_streak"_q),QLineEdit::Normal,QString(),&ok);
++  if(ok&&!name.trimmed().isEmpty()){
++   settings.setValue(name.trimmed(),QDate::currentDate().toString(Qt::ISODate)+u" • 1"_q); refresh(); } });
++ QObject::connect(restore,&QPushButton::clicked,&dialog,[&]{
++  const auto *i=list->currentItem(); if(!i) return;
++  const auto name=i->text().section(u": "_q,0,0);
++  settings.setValue(name,QDate::currentDate().toString(Qt::ISODate)+u" • "_q+Tr(u"restore_streak"_q));
++  refresh(); });
++ QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject); dialog.exec();
++}
++
++void ShowCountdown(QWidget *parent) {
++ QMessageBox::information(parent,u"Starkgram"_q,CountdownText());
++}
++
++void ShowNewYear(QWidget *parent) {
++ QDialog dialog(parent); dialog.setWindowTitle(Tr(u"new_year"_q)); dialog.resize(640,480);
++ dialog.setStyleSheet(u"background:#071426;color:white;"_q);
++ auto *layout=new QVBoxLayout(&dialog);
++ auto *label=new QLabel(u"❄️ Starkgram ❄️\n"_q+CountdownText(),&dialog);
++ label->setAlignment(Qt::AlignCenter); layout->addWidget(label);
++ auto *snow=new QLabel(&dialog); snow->setAlignment(Qt::AlignCenter); layout->addWidget(snow);
++ auto *timer=new QTimer(&dialog);
++ QObject::connect(timer,&QTimer::timeout,&dialog,[snow]{
++  QString line; for(int i=0;i<40;++i) line+=QRandomGenerator::global()->bounded(4)==0?u"❄"_q:u" "_q;
++  snow->setText(snow->text().right(800)+u"\n"_q+line); });
++ timer->start(250);
++ auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog); layout->addWidget(buttons);
++ QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject); dialog.exec();
++}
++
++void InstallFormatToolbar(QWidget *field, QTextEdit *raw) {
++ if(!field||!raw||field->findChild<QWidget*>(u"starkgramFormatToolbar"_q)) return;
++ auto *bar=new QWidget(field->parentWidget()?field->parentWidget():field);
++ bar->setObjectName(u"starkgramFormatToolbar"_q);
++ bar->setStyleSheet(u"background:rgba(20,20,20,210);border-radius:8px;"_q);
++ auto *layout=new QHBoxLayout(bar); layout->setContentsMargins(4,2,4,2); layout->setSpacing(2);
++ const QVector<QPair<QString,QString>> actions={
++  {u"B"_q,u"**"_q},{u"I"_q,u"__"_q},{u"U"_q,u"++"_q},{u"S"_q,u"~~"_q},
++  {u"👁"_q,u"||"_q},{u"</>"_q,u"`"_q},{u"❝"_q,u"> "_q},{u"{}"_q,u"```"_q}};
++ for(const auto &action:actions){
++  auto *button=new QToolButton(bar); button->setText(action.first);
++  button->setStyleSheet(u"color:white;font-weight:bold;"_q);
++  layout->addWidget(button);
++  const auto marker=action.second;
++  QObject::connect(button,&QToolButton::clicked,bar,[raw,marker]{
++   const auto text=raw->toPlainText(); if(text.trimmed().isEmpty()) return;
++   QString wrapped;
++   if(marker==u"> "_q){
++    QStringList lines=text.split(u'\n');
++    for(auto &line:lines) line=line.startsWith(marker)?line.mid(2):marker+line;
++    wrapped=lines.join(u'\n');
++   } else wrapped=ToggleWholeMessageFormat(text,marker);
++   auto cursor=raw->textCursor(); cursor.select(QTextCursor::Document);
++   cursor.insertText(wrapped); raw->setFocus(); }); }
++ bar->adjustSize();
++ auto place=[field,bar]{
++  bar->move(field->x(),std::max(0,field->y()-bar->height()-4)); bar->raise(); bar->show(); };
++ place();
++ auto *timer=new QTimer(bar);
++ QObject::connect(timer,&QTimer::timeout,bar,place); timer->start(500);
+ }
+ 
+ QString CountdownText() {
+diff --git a/Telegram/SourceFiles/ayu/starkgram.h b/Telegram/SourceFiles/ayu/starkgram.h
+index 991757d21..affe8399e 100644
+--- a/Telegram/SourceFiles/ayu/starkgram.h
++++ b/Telegram/SourceFiles/ayu/starkgram.h
+@@ -8,6 +8,7 @@
+ #include <functional>
+ 
+ class QWidget;
++class QTextEdit;
+ 
+ namespace Starkgram {
+ 
+@@ -22,7 +23,11 @@ void CheckForUpdates(QWidget *parent);
+ 
+ // Saved history by chat (Data/cache): sections by chat type,
+ // delete single chat history manually with confirmation.
+-void ShowSavedHistoryByChat(QWidget *parent, qint64 userId);
++struct SavedChatRow { qint64 dialogId=0; QString name; QString section; int deletedCount=0; int editedCount=0; };
++void ShowSavedHistoryByChat(QWidget *parent, qint64 userId, const QVector<SavedChatRow> &rows);
++void InstallFormatToolbar(QWidget *field, QTextEdit *raw);
++void ShowNewYear(QWidget *parent);
++void ShowCountdown(QWidget *parent);
+ 
+ // Audio animated stickers: max exactly 3s, strict marker validation.
+ inline constexpr auto kAudioStickerMaxSeconds = 3.0;
+diff --git a/Telegram/SourceFiles/ayu/ui/context_menu/context_menu.cpp b/Telegram/SourceFiles/ayu/ui/context_menu/context_menu.cpp
+index 1c7d672d3..7f3e8e2fa 100644
+--- a/Telegram/SourceFiles/ayu/ui/context_menu/context_menu.cpp
++++ b/Telegram/SourceFiles/ayu/ui/context_menu/context_menu.cpp
+@@ -22,6 +22,7 @@
+ #include "ayu/starkgram.h"
+ #include <QInputDialog>
+ #include <QMessageBox>
++#include <QProgressDialog>
+ #include "ayu/ayu_state.h"
+ #include "base/call_delayed.h"
+ #include "base/random.h"
+@@ -1057,12 +1058,23 @@ void AddRepeatMessageAction(
+ 			return;
+ 		}
+ 		const auto state = std::make_shared<int>(count);
++		const auto progress = std::make_shared<QProgressDialog>(
++			Starkgram::Tr(u"repeat_send"_q),
++			Starkgram::Tr(u"stop_repeat"_q), 0, count, nullptr);
++		progress->setWindowModality(Qt::NonModal);
++		progress->setAutoClose(true);
++		progress->show();
+ 		const auto step = std::make_shared<Fn<void()>>();
+ 		*step = [=] {
+-			if (*state <= 0) return;
++			if (*state <= 0 || progress->wasCanceled()) {
++				progress->close();
++				return;
++			}
+ 			--(*state);
+ 			sendOnce();
++			progress->setValue(count - *state);
+ 			if (*state > 0) base::call_delayed(400, *step);
++			else progress->close();
+ 		};
+ 		(*step)();
+ 	}, &st::ayuRepeatMenuIcon);
+diff --git a/Telegram/SourceFiles/ayu/ui/settings/settings_ayu.cpp b/Telegram/SourceFiles/ayu/ui/settings/settings_ayu.cpp
+index 9ce510eec..661af6455 100644
+--- a/Telegram/SourceFiles/ayu/ui/settings/settings_ayu.cpp
++++ b/Telegram/SourceFiles/ayu/ui/settings/settings_ayu.cpp
+@@ -13,6 +13,9 @@
+ #include "ayu/ui/ayu_userpic.h"
+ #include "ayu/ayu_settings.h"
+ #include "ayu/starkgram.h"
++#include "ayu/data/ayu_database.h"
++#include "data/data_peer.h"
++#include "data/data_session.h"
+ #include "boxes/peer_list_box.h"
+ #include "core/application.h"
+ #include "data/data_user.h"
+@@ -812,9 +815,32 @@ void BuildOther(SectionBuilder &builder, AyuSectionBuilder &ayu) {
+ 		.title = rpl::single(Starkgram::Tr(u"saved_by_chat"_q)),
+ 		.onClick = [=] {
+ 			const auto controller = builder.controller();
+-			Starkgram::ShowSavedHistoryByChat(
+-				builder.container(),
+-				controller ? controller->session().userId().bare : 0);
++			const auto userId = controller
++				? controller->session().userId().bare : 0;
++			auto rows = QVector<Starkgram::SavedChatRow>();
++			for (const auto &sum : AyuDatabase::getSavedDialogSummaries(userId)) {
++				auto row = Starkgram::SavedChatRow();
++				row.dialogId = sum.dialogId;
++				row.deletedCount = sum.deletedCount;
++				row.editedCount = sum.editedCount;
++				row.name = QString::number(sum.dialogId);
++				row.section = u"unknown"_q;
++				if (controller && sum.peerId) {
++					if (const auto peer = controller->session().data().peerLoaded(
++							PeerId(sum.peerId))) {
++						row.name = peer->name();
++						row.section = peer->isSelf() ? u"own_saved"_q
++							: peer->isBot() ? u"bots"_q
++							: peer->isBlocked() ? u"blocked"_q
++							: peer->isMegagroup() ? u"supergroups"_q
++							: peer->isChannel() ? u"channels"_q
++							: peer->isChat() ? u"groups"_q
++							: u"private_chats"_q;
++					}
++				}
++				rows.push_back(row);
++			}
++			Starkgram::ShowSavedHistoryByChat(builder.container(), userId, rows);
+ 		},
+ 		.keywords = { u"starkgram"_q, u"cache"_q, u"cronologia"_q },
+ 	});
+@@ -824,6 +850,25 @@ void BuildOther(SectionBuilder &builder, AyuSectionBuilder &ayu) {
+ 		.onClick = [=] { Starkgram::ShowAudioStickerAlbums(builder.container()); },
+ 		.keywords = { u"starkgram"_q, u"sticker"_q, u"audio"_q },
+ 	});
++	ayu.addSettingToggle({
++		.id = u"starkgram/starkOnDeviceTranscription"_q,
++		.title = rpl::single(Starkgram::Tr(u"transcription"_q)),
++		.getter = &AyuSettings::starkOnDeviceTranscription,
++		.setter = &AyuSettings::setStarkOnDeviceTranscription,
++		.keywords = { u"starkgram"_q, u"trascrizione"_q, u"transcription"_q },
++	});
++	builder.addButton({
++		.id = u"starkgram/newYearPreview"_q,
++		.title = rpl::single(Starkgram::Tr(u"new_year"_q)),
++		.onClick = [=] { Starkgram::ShowNewYear(builder.container()); },
++		.keywords = { u"starkgram"_q, u"capodanno"_q },
++	});
++	builder.addButton({
++		.id = u"starkgram/countdownPreview"_q,
++		.title = rpl::single(Starkgram::Tr(u"countdown"_q)),
++		.onClick = [=] { Starkgram::ShowCountdown(builder.container()); },
++		.keywords = { u"starkgram"_q, u"countdown"_q },
++	});
+ 	builder.addButton({
+ 		.id = u"starkgram/streaksList"_q,
+ 		.title = rpl::single(Starkgram::Tr(u"streaks"_q)),
+diff --git a/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp b/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
+index 2c30bba52..5cbc910ef 100644
+--- a/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
++++ b/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
+@@ -147,6 +147,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ 
+ // AyuGram includes
+ #include "ayu/ayu_settings.h"
++#include "ayu/starkgram.h"
+ #include "ayu/features/forward/ayu_forward.h"
+ #include "data/data_ai_compose_tones.h"
+ 
+@@ -3397,6 +3398,9 @@ void ComposeControls::initField() {
+ 	_field->setEditLanguageCallback(DefaultEditLanguageCallback(_show));
+ 
+ 	const auto rawTextEdit = _field->rawTextEdit().get();
++	if (AyuSettings::getInstance().starkFormatToolbar()) {
++		Starkgram::InstallFormatToolbar(_field.get(), rawTextEdit);
++	}
+ 	rpl::merge(
+ 		_field->scrollTop().changes() | rpl::to_empty,
+ 		base::qt_signal_producer(
+diff --git a/Telegram/SourceFiles/intro/intro_phone.cpp b/Telegram/SourceFiles/intro/intro_phone.cpp
+index 77822be1d..71a12cb64 100644
+--- a/Telegram/SourceFiles/intro/intro_phone.cpp
++++ b/Telegram/SourceFiles/intro/intro_phone.cpp
+@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "intro/intro_code.h"
+ #include "intro/intro_email.h"
+ #include "intro/intro_qr.h"
++#include "ayu/ayu_settings.h"
+ #include "lang/lang_keys.h"
+ #include "main/main_account.h"
+ #include "main/main_app_config.h"
+@@ -110,6 +111,9 @@ QString PhoneWidget::accessibilityName() {
+ }
+ 
+ void PhoneWidget::setupQrLogin() {
++	if (!AyuSettings::getInstance().starkQrSignIn()) {
++		return;
++	}
+ 	const auto qrLogin = Ui::CreateChild<Ui::LinkButton>(
+ 		this,
+ 		tr::lng_phone_to_qr(tr::now));
+diff --git a/Telegram/SourceFiles/speech/speech_settings.cpp b/Telegram/SourceFiles/speech/speech_settings.cpp
+index 46299f552..a472a1ad9 100644
+--- a/Telegram/SourceFiles/speech/speech_settings.cpp
++++ b/Telegram/SourceFiles/speech/speech_settings.cpp
+@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "main/main_session.h"
+ #include "speech/speech_catalog.h"
+ #include "speech/speech_store.h"
++#include "ayu/ayu_settings.h"
+ 
+ namespace Speech {
+ namespace {
+@@ -32,6 +33,9 @@ constexpr auto kRememberedKey = std::string_view("speech.last_language");
+ }
+ 
+ [[nodiscard]] bool VoiceCloudInEffect(not_null<Main::Session*> session) {
++	if (AyuSettings::getInstance().starkOnDeviceTranscription()) {
++		return false;
++	}
+ 	return session->premium()
+ 		&& Core::App().settings().readPref<bool>(kVoiceCloudKey, true);
+ }
