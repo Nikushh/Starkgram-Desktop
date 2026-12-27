@@ -70,6 +70,26 @@ jobs:
               "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             }
           }
+      - name: Install jom (Windows, pinned + verified)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          # prepare.py downloads jom into ../ThirdParty/jom and prepends it
+          # to PATH, but on the runner openssl3 still failed with
+          # "'jom' is not recognized". Install the same pinned Qt jom
+          # 1.1.3 ourselves, verify SHA256, put it on PATH for all steps.
+          $zip = Join-Path $env:RUNNER_TEMP "jom_1_1_3.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "jom"
+          Invoke-WebRequest -Uri "https://master.qt.io/official_releases/jom/jom_1_1_3.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "128fdd846fe24f8594eed37d1d8929a0ea78df563537c0c1b1861a635013fff8") { throw "jom zip SHA256 mismatch: $hash" }
+          Expand-Archive $zip -DestinationPath $dir -Force
+          if (-not (Test-Path (Join-Path $dir "jom.exe"))) { throw "jom.exe missing after extract" }
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $env:PATH = "$dir;$env:PATH"
+          Get-Command jom
+          cmd /c "where jom && where cmake && where ninja && where perl && where python && where nmake && where msbuild && where git"
+          if ($LASTEXITCODE -ne 0) { throw "required Windows build tool missing (see where output above)" }
       - name: Build (upstream documented route)
         shell: bash
         run: |
