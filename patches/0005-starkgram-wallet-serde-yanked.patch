@@ -1,0 +1,37 @@
+diff --git a/Telegram/build/docker/centos_env/Dockerfile b/Telegram/build/docker/centos_env/Dockerfile
+index af85883bb..5f1cc9331 100644
+--- a/Telegram/build/docker/centos_env/Dockerfile
++++ b/Telegram/build/docker/centos_env/Dockerfile
+@@ -1039,6 +1039,8 @@ git remote add origin https://github.com/i582/wallet-engine.git
+ git fetch --depth=1 origin e59e0d89d7ee90c388bf36e3334c5b276f396697
+ git reset --hard FETCH_HEAD
+ git apply ../patches/wallet-engine.patch
++# serde 1.0.229 is yanked on crates.io; relax wallet-engine's exact pin.
++find . -name Cargo.toml -exec sed -i 's/=1\.0\.229/1.0/g' {} +
+ cd ..
+ git init tinyasr
+ cd tinyasr
+diff --git a/Telegram/build/prepare/prepare.py b/Telegram/build/prepare/prepare.py
+index abd9d07f9..c67ca05ac 100644
+--- a/Telegram/build/prepare/prepare.py
++++ b/Telegram/build/prepare/prepare.py
+@@ -1985,7 +1985,7 @@ version: 4
+ """)
+ 
+ stage('wallet-engine', """
+-version: 4
++version: 5
+ depends:patches/wallet-engine.patch
+ win:
+     SET "GIT_LFS_SKIP_SMUDGE=1"
+@@ -1998,6 +1998,10 @@ win_mac:
+     git fetch --depth=1 origin """ + walletEngineRevision + """
+     git checkout FETCH_HEAD
+     git apply ../patches/wallet-engine.patch
++win:
++    powershell -NoProfile -Command "Get-ChildItem -Recurse -Filter Cargo.toml | ForEach-Object { (Get-Content $_.FullName) -replace '=1\\.0\\.229','1.0' | Set-Content $_.FullName }"
++mac:
++    find . -name Cargo.toml -exec sed -i '' 's/=1\\.0\\.229/1.0/g' {} +
+ """)
+ 
+ tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
