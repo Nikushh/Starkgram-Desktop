@@ -90,8 +90,12 @@ jobs:
           $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           $env:PATH = "$dir;$env:PATH"
           Get-Command jom
-          cmd /c "powershell -Command \"Get-Command Get-FileHash\" && where jom && where cmake && where ninja && where perl && where python && where nmake && where msbuild && where git"
-          if ($LASTEXITCODE -ne 0) { throw "required Windows build tool missing (see where output above)" }
+          powershell -Command 'Get-Command Get-FileHash'
+          if ($LASTEXITCODE -ne 0) { throw "powershell 5.1 Get-FileHash missing" }
+          foreach ($tool in 'jom','cmake','ninja','perl','python','nmake','msbuild','git') {
+            where.exe $tool
+            if ($LASTEXITCODE -ne 0) { throw "required Windows build tool missing: $tool" }
+          }
 
       - name: Restore build cache (Linux Docker layers + out, Windows Libraries + out)
         uses: actions/cache/restore@v4
