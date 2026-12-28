@@ -81,6 +81,20 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       scegli/aggiungi, badge non letti varianti con testo Starkgram
       red/gold (niente notch). Fix refusi opacità patch 0007.
       Non compilata/provata su Windows/Linux.
+- [~] Patch 0009: foto profilo animate senza Premium in lista chat e
+      chat (gate peer Premium rimosso nei 3 validateVideoUserpic;
+      toggle Aspetto it/en/ru red/gold default ON; PowerSaving
+      animazioni o toggle OFF = foto statica, nessun download video);
+      cartelle illimitate senza Premium (limite client rimosso;
+      entro limite server sincronizzate, oltre = locali Starkgram
+      id negativi per account, persistenti, mai inviate, niente
+      link condivisione, ordine locale in coda; chat per cartella
+      resta limite esistente); toolbar formattazione rifatta
+      B/I/U/S/spoiler/mono/citazione/codice red/gold con tooltip
+      it/en/ru, stato attivo, pulsante ✕ con stato dismissed,
+      toggle live senza riavvio, niente duplicati; pannello album
+      sticker audio chiudibile Back/Close/Esc, parent finestra,
+      stile red/gold. Non compilata/provata su Windows/Linux.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa

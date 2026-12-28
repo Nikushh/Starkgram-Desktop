@@ -1,0 +1,1018 @@
+diff --git a/Telegram/SourceFiles/api/api_chat_filters.cpp b/Telegram/SourceFiles/api/api_chat_filters.cpp
+--- a/Telegram/SourceFiles/api/api_chat_filters.cpp
++++ b/Telegram/SourceFiles/api/api_chat_filters.cpp
+@@ -874,6 +874,9 @@
+ 	const auto &order = session->data().pinnedChatsOrder(filterId);
+ 	auto &filters = session->data().chatsFilters();
+ 	const auto &filter = filters.applyUpdatedPinned(filterId, order);
++	if (Data::IsLocalChatFilter(filterId)) {
++		return;
++	}
+ 	session->api().request(MTPmessages_UpdateDialogFilter(
+ 		MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
+ 		MTP_int(filterId),
+diff --git a/Telegram/SourceFiles/boxes/choose_filter_box.cpp b/Telegram/SourceFiles/boxes/choose_filter_box.cpp
+--- a/Telegram/SourceFiles/boxes/choose_filter_box.cpp
++++ b/Telegram/SourceFiles/boxes/choose_filter_box.cpp
+@@ -213,6 +213,9 @@
+ 		const auto was = *i;
+ 		const auto filter = ChangedFilter(was, history, add);
+ 		history->owner().chatsFilters().set(filter);
++		if (Data::IsLocalChatFilter(filterId)) {
++			return;
++		}
+ 		history->session().api().request(MTPmessages_UpdateDialogFilter(
+ 			MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
+ 			MTP_int(filter.id()),
+@@ -418,6 +421,17 @@
+ 			const auto saveAnd = [=](
+ 					const Data::ChatFilter &filter,
+ 					Fn<void(Data::ChatFilter)> next) {
++				auto &filters = session->data().chatsFilters();
++				if (!filter.id()
++					&& filters.serverCount() >= filters.serverLimit()) {
++					const auto updated = filter.withId(
++						filters.nextLocalId());
++					filters.set(updated);
++					if (next) {
++						next(updated);
++					}
++					return;
++				}
+ 				const auto updated = filter.withId(
+ 					filter.id() ? filter.id() : chooseNextId());
+ 				session->api().request(MTPmessages_UpdateDialogFilter(
+diff --git a/Telegram/SourceFiles/boxes/filters/edit_filter_box.cpp b/Telegram/SourceFiles/boxes/filters/edit_filter_box.cpp
+--- a/Telegram/SourceFiles/boxes/filters/edit_filter_box.cpp
++++ b/Telegram/SourceFiles/boxes/filters/edit_filter_box.cpp
+@@ -1103,7 +1103,12 @@
+ 		(rpl::mappers::_1 == Qt::LeftButton)
+ 	) | rpl::on_next([=](Qt::MouseButton button) {
+ 		const auto result = collect();
+-		if (!result || !GoodForExportFilterLink(window, *result)) {
++		const auto &filters = window->session().data().chatsFilters();
++		if (!result
++			|| Data::IsLocalChatFilter(result->id())
++			|| (!result->id()
++				&& filters.serverCount() >= filters.serverLimit())
++			|| !GoodForExportFilterLink(window, *result)) {
+ 			return;
+ 		}
+ 		const auto shared = CollectFilterLinkChats(*result);
+@@ -1207,6 +1212,10 @@
+ 	const auto doneCallback = [=](const Data::ChatFilter &result) {
+ 		Expects(id == result.id());
+ 
++		if (Data::IsLocalChatFilter(id)) {
++			session->data().chatsFilters().set(result);
++			return;
++		}
+ 		const auto tl = result.tl();
+ 		session->data().chatsFilters().apply(MTP_updateDialogFilter(
+ 			MTP_flags(MTPDupdateDialogFilter::Flag::f_filter),
+diff --git a/Telegram/SourceFiles/data/data_chat_filters.cpp b/Telegram/SourceFiles/data/data_chat_filters.cpp
+--- a/Telegram/SourceFiles/data/data_chat_filters.cpp
++++ b/Telegram/SourceFiles/data/data_chat_filters.cpp
+@@ -14,6 +14,7 @@
+ #include "data/data_folder.h"
+ #include "data/data_histories.h"
+ #include "data/data_peer.h"
++#include "data/data_premium_limits.h"
+ #include "data/data_session.h"
+ #include "data/data_user.h"
+ #include "dialogs/dialogs_main_list.h"
+@@ -27,6 +28,10 @@
+ 
+ // Starkgram includes
+ #include "starkgram/starkgram_settings.h"
++
++#include <QtCore/QJsonArray>
++#include <QtCore/QJsonDocument>
++#include <QtCore/QJsonObject>
+ 
+ 
+ namespace Data {
+@@ -517,10 +522,164 @@
+ 	}).send();
+ }
+ 
++// Starkgram local-only folders: stored per account in Starkgram
++// settings, merged after the server list, never sent to the server.
++FilterId ChatFilters::nextLocalId() const {
++	auto result = FilterId(-1);
++	for (const auto &filter : _list) {
++		result = std::min(result, FilterId(filter.id() - 1));
++	}
++	for (const auto &filter : storedLocal()) {
++		result = std::min(result, FilterId(filter.id() - 1));
++	}
++	return result;
++}
++
++int ChatFilters::serverLimit() const {
++	const auto limits = PremiumLimits(&_owner->session());
++	return _owner->session().premium()
++		? limits.dialogFiltersPremium()
++		: limits.dialogFiltersDefault();
++}
++
++int ChatFilters::serverCount() const {
++	auto result = 0;
++	for (const auto &filter : _list) {
++		if (filter.id() > 0) {
++			++result;
++		}
++	}
++	return result;
++}
++
++void ChatFilters::persistLocal() const {
++	const auto account = QString::number(
++		_owner->session().userId().bare);
++	auto &settings = StarkgramSettings::getInstance();
++	auto entries = std::vector<QString>();
++	for (const auto &entry : settings.localChatFolders()) {
++		const auto object = QJsonDocument::fromJson(
++			entry.toUtf8()).object();
++		if (object.value(u"account"_q).toString() != account) {
++			entries.push_back(entry);
++		}
++	}
++	const auto peerIds = [](const auto &histories) {
++		auto result = QJsonArray();
++		for (const auto &history : histories) {
++			result.append(QString::number(history->peer->id.value));
++		}
++		return result;
++	};
++	for (const auto &filter : _list) {
++		if (!IsLocalChatFilter(filter.id())) {
++			continue;
++		}
++		const auto flags = filter.flags();
++		const auto object = QJsonObject{
++			{ u"account"_q, account },
++			{ u"id"_q, filter.id() },
++			{ u"title"_q, filter.titleText().text },
++			{ u"staticTitle"_q, filter.staticTitle() },
++			{ u"icon"_q, filter.iconEmoji() },
++			{ u"color"_q, filter.colorIndex()
++				? int(*filter.colorIndex()) : -1 },
++			{ u"contacts"_q, bool(flags & ChatFilter::Flag::Contacts) },
++			{ u"nonContacts"_q,
++				bool(flags & ChatFilter::Flag::NonContacts) },
++			{ u"groups"_q, bool(flags & ChatFilter::Flag::Groups) },
++			{ u"channels"_q, bool(flags & ChatFilter::Flag::Channels) },
++			{ u"bots"_q, bool(flags & ChatFilter::Flag::Bots) },
++			{ u"noMuted"_q, bool(flags & ChatFilter::Flag::NoMuted) },
++			{ u"noRead"_q, bool(flags & ChatFilter::Flag::NoRead) },
++			{ u"noArchived"_q,
++				bool(flags & ChatFilter::Flag::NoArchived) },
++			{ u"always"_q, peerIds(filter.always()) },
++			{ u"pinned"_q, peerIds(filter.pinned()) },
++			{ u"never"_q, peerIds(filter.never()) },
++		};
++		entries.push_back(QString::fromUtf8(
++			QJsonDocument(object).toJson(QJsonDocument::Compact)));
++	}
++	settings.setLocalChatFolders(entries);
++}
++
++std::vector<ChatFilter> ChatFilters::storedLocal() const {
++	const auto account = QString::number(
++		_owner->session().userId().bare);
++	auto result = std::vector<ChatFilter>();
++	const auto histories = [&](const QJsonValue &value) {
++		auto list = base::flat_set<not_null<History*>>();
++		for (const auto &entry : value.toArray()) {
++			const auto peerId = PeerId(
++				entry.toString().toULongLong());
++			if (peerId) {
++				list.insert(_owner->history(peerId));
++			}
++		}
++		return list;
++	};
++	for (const auto &entry
++			: StarkgramSettings::getInstance().localChatFolders()) {
++		const auto object = QJsonDocument::fromJson(
++			entry.toUtf8()).object();
++		const auto id = FilterId(object.value(u"id"_q).toInt());
++		if (object.value(u"account"_q).toString() != account
++			|| !IsLocalChatFilter(id)) {
++			continue;
++		}
++		using Flag = ChatFilter::Flag;
++		const auto flag = [&](const char *key, Flag value) {
++			return object.value(QString::fromLatin1(key)).toBool()
++				? value : Flag(0);
++		};
++		const auto flags = flag("contacts", Flag::Contacts)
++			| flag("nonContacts", Flag::NonContacts)
++			| flag("groups", Flag::Groups)
++			| flag("channels", Flag::Channels)
++			| flag("bots", Flag::Bots)
++			| flag("noMuted", Flag::NoMuted)
++			| flag("noRead", Flag::NoRead)
++			| flag("noArchived", Flag::NoArchived);
++		auto pinned = std::vector<not_null<History*>>();
++		for (const auto &entry
++				: object.value(u"pinned"_q).toArray()) {
++			const auto peerId = PeerId(
++				entry.toString().toULongLong());
++			if (peerId) {
++				pinned.push_back(_owner->history(peerId));
++			}
++		}
++		const auto color = object.value(u"color"_q).toInt(-1);
++		result.push_back(ChatFilter(
++			id,
++			{ { object.value(u"title"_q).toString() },
++				object.value(u"staticTitle"_q).toBool() },
++			object.value(u"icon"_q).toString(),
++			(color >= 0)
++				? std::make_optional(uint8(color)) : std::nullopt,
++			flags,
++			histories(object.value(u"always"_q)),
++			std::move(pinned),
++			histories(object.value(u"never"_q))));
++	}
++	return result;
++}
++
+ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
+ 	// Starkgram hideAllChatsFolder
+ 	const auto &settings = StarkgramSettings::getInstance();
+ 
++	// Starkgram: keep local-only folders out of server reconciliation.
++	auto locals = std::vector<ChatFilter>();
++	for (auto i = begin(_list); i != end(_list);) {
++		if (IsLocalChatFilter(i->id())) {
++			locals.push_back(*i);
++			i = _list.erase(i);
++		} else {
++			++i;
++		}
++	}
+ 	auto position = 0;
+ 	auto changed = false;
+ 	for (const auto &filter : list) {
+@@ -555,6 +714,15 @@
+ 		&& !ranges::contains(begin(_list), end(_list), 0, &ChatFilter::id)) {
+ 		_list.insert(begin(_list), ChatFilter());
+ 	}
++	for (auto &local : locals) {
++		_list.push_back(std::move(local));
++	}
++	for (auto &stored : storedLocal()) {
++		if (!ranges::contains(_list, stored.id(), &ChatFilter::id)) {
++			applyInsert(std::move(stored), int(_list.size()));
++			changed = true;
++		}
++	}
+ 	if (changed || !_loaded || _reloading) {
+ 		_loaded = true;
+ 		_reloading = false;
+@@ -701,6 +869,7 @@
+ 	if (!filter.id()) {
+ 		return;
+ 	}
++	const auto local = IsLocalChatFilter(filter.id());
+ 	const auto i = ranges::find(_list, filter.id(), &ChatFilter::id);
+ 	if (i == end(_list)) {
+ 		applyInsert(std::move(filter), _list.size());
+@@ -708,6 +877,9 @@
+ 	} else if (applyChange(*i, std::move(filter))) {
+ 		_listChanged.fire({});
+ 	}
++	if (local) {
++		persistLocal();
++	}
+ }
+ 
+ void ChatFilters::applyInsert(ChatFilter filter, int position) {
+@@ -726,6 +898,9 @@
+ 	}
+ 	applyRemove(i - begin(_list));
+ 	_listChanged.fire({});
++	if (IsLocalChatFilter(id)) {
++		persistLocal();
++	}
+ }
+ 
+ void ChatFilters::moveAllToFront() {
+@@ -842,37 +1017,33 @@
+ }
+ 
+ bool ChatFilters::applyOrder(const QVector<MTPint> &order) {
+-	if (order.size() != _list.size()) {
++	// Starkgram: server order covers synced folders only; local-only
++	// folders keep their relative order after them.
++	auto reordered = std::vector<ChatFilter>();
++	reordered.reserve(_list.size());
++	for (const auto &id : order) {
++		const auto i = ranges::find(_list, id.v, &ChatFilter::id);
++		if (i == end(_list) || IsLocalChatFilter(id.v)) {
++			return false;
++		}
++		reordered.push_back(*i);
++	}
++	for (const auto &filter : _list) {
++		if (IsLocalChatFilter(filter.id())) {
++			reordered.push_back(filter);
++		}
++	}
++	if (reordered.size() != _list.size()) {
+ 		return false;
+-	} else if (_list.empty()) {
+-		return true;
+-	}
+-	auto indices = ranges::views::all(
+-		_list
+-	) | ranges::views::transform(
+-		&ChatFilter::id
+-	) | ranges::to_vector;
+-	auto b = indices.begin(), e = indices.end();
+-	for (const auto &id : order) {
+-		const auto i = ranges::find(b, e, id.v);
+-		if (i == e) {
+-			return false;
+-		} else if (i != b) {
+-			std::swap(*i, *b);
+-		}
+-		++b;
+ 	}
+ 	auto changed = false;
+-	auto begin = _list.begin(), end = _list.end();
+-	for (const auto &id : order) {
+-		const auto i = ranges::find(begin, end, id.v, &ChatFilter::id);
+-		Assert(i != end);
+-		if (i != begin) {
++	for (auto i = 0; i < int(_list.size()); ++i) {
++		if (reordered[i].id() != _list[i].id()) {
+ 			changed = true;
+-			std::swap(*i, *begin);
+-		}
+-		++begin;
+-	}
++			break;
++		}
++	}
++	_list = std::move(reordered);
+ 	if (changed) {
+ 		_listChanged.fire({});
+ 	}
+@@ -923,7 +1094,12 @@
+ 	auto ids = QVector<MTPint>();
+ 	ids.reserve(order.size());
+ 	for (const auto id : order) {
+-		ids.push_back(MTP_int(id));
++		if (!IsLocalChatFilter(id)) {
++			ids.push_back(MTP_int(id));
++		}
++	}
++	if (ids.isEmpty()) {
++		return;
+ 	}
+ 	const auto wrapped = MTP_vector<MTPint>(ids);
+ 
+diff --git a/Telegram/SourceFiles/data/data_chat_filters.h b/Telegram/SourceFiles/data/data_chat_filters.h
+--- a/Telegram/SourceFiles/data/data_chat_filters.h
++++ b/Telegram/SourceFiles/data/data_chat_filters.h
+@@ -146,6 +146,12 @@
+ 	bool colorExistenceChanged = false;
+ };
+ 
++// Starkgram: local-only folders (beyond the server limit) use
++// negative ids, are stored on this device only and never synced.
++[[nodiscard]] inline bool IsLocalChatFilter(FilterId id) {
++	return id < 0;
++}
++
+ class ChatFilters final {
+ public:
+ 	explicit ChatFilters(not_null<Session*> owner);
+@@ -168,6 +174,11 @@
+ 	[[nodiscard]] bool loaded() const;
+ 	[[nodiscard]] bool has() const;
+ 
++	// Starkgram local-only folders.
++	[[nodiscard]] FilterId nextLocalId() const;
++	[[nodiscard]] int serverLimit() const;
++	[[nodiscard]] int serverCount() const;
++
+ 	[[nodiscard]] FilterId defaultId() const;
+ 	[[nodiscard]] FilterId lookupId(int index) const;
+ 
+@@ -226,6 +237,8 @@
+ 
+ 	void load(bool force);
+ 	void received(const QVector<MTPDialogFilter> &list);
++	void persistLocal() const;
++	[[nodiscard]] std::vector<ChatFilter> storedLocal() const;
+ 	bool applyOrder(const QVector<MTPint> &order);
+ 	bool applyChange(ChatFilter &filter, ChatFilter &&updated);
+ 	void applyInsert(ChatFilter filter, int position);
+diff --git a/Telegram/SourceFiles/data/data_premium_limits.cpp b/Telegram/SourceFiles/data/data_premium_limits.cpp
+--- a/Telegram/SourceFiles/data/data_premium_limits.cpp
++++ b/Telegram/SourceFiles/data/data_premium_limits.cpp
+@@ -10,6 +10,9 @@
+ #include "main/main_app_config.h"
+ #include "main/main_session.h"
+ 
++// Starkgram includes
++#include "starkgram/starkgram_settings.h"
++
+ namespace Data {
+ 
+ PremiumLimits::PremiumLimits(not_null<Main::Session*> session)
+@@ -61,6 +64,11 @@
+ 	return appConfigLimit("dialog_filters_limit_premium", 30);
+ }
+ int PremiumLimits::dialogFiltersCurrent() const {
++	if (StarkgramSettings::getInstance().unlimitedChatFolders()) {
++		// Starkgram: no client folder cap; folders beyond the server
++		// limit are kept local-only (see Data::ChatFilters).
++		return 100000;
++	}
+ 	return isPremium()
+ 		? dialogFiltersPremium()
+ 		: dialogFiltersDefault();
+diff --git a/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp b/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp
+--- a/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp
++++ b/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp
+@@ -95,6 +95,7 @@
+ #include "ui/delayed_activation.h"
+ #include "ui/dynamic_thumbnails.h"
+ #include "ui/painter.h"
++#include "ui/power_saving.h"
+ #include "ui/rect.h"
+ #include "ui/screen_reader_mode.h"
+ #include "ui/ui_utility.h"
+@@ -121,6 +122,7 @@
+ #include <unordered_map>
+ 
+ // Starkgram includes
++#include "starkgram/starkgram_settings.h"
+ #include "starkgram/ui/starkgram_userpic.h"
+ #include "starkgram/utils/telegram_helpers.h"
+ #include "styles/style_starkgram_icons.h"
+@@ -2013,10 +2015,10 @@
+ Ui::VideoUserpic *InnerWidget::validateVideoUserpic(
+ 		not_null<History*> history) {
+ 	const auto peer = history->peer;
+-	if (!peer->isPremium()
++	if (!StarkgramSettings::getInstance().animatedProfilePhotos()
++		|| PowerSaving::On(PowerSaving::kAnimations)
+ 		|| peer->userpicPhotoUnknown()
+ 		|| !peer->userpicHasVideo()
+-		|| peer->isSelf()
+ 		|| peer->isRepliesChat()) {
+ 		_videoUserpics.remove(peer);
+ 		return nullptr;
+diff --git a/Telegram/SourceFiles/history/history_inner_widget.cpp b/Telegram/SourceFiles/history/history_inner_widget.cpp
+--- a/Telegram/SourceFiles/history/history_inner_widget.cpp
++++ b/Telegram/SourceFiles/history/history_inner_widget.cpp
+@@ -1981,7 +1981,8 @@
+ 
+ HistoryInner::VideoUserpic *HistoryInner::validateVideoUserpic(
+ 		not_null<PeerData*> peer) {
+-	if (!peer->isPremium()
++	if (!StarkgramSettings::getInstance().animatedProfilePhotos()
++		|| PowerSaving::On(PowerSaving::kAnimations)
+ 		|| peer->userpicPhotoUnknown()
+ 		|| !peer->userpicHasVideo()) {
+ 		_videoUserpics.remove(peer);
+diff --git a/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp b/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
+--- a/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
++++ b/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
+@@ -3398,9 +3398,9 @@
+ 	_field->setEditLanguageCallback(DefaultEditLanguageCallback(_show));
+ 
+ 	const auto rawTextEdit = _field->rawTextEdit().get();
+-	if (StarkgramSettings::getInstance().starkFormatToolbar()) {
+-		Starkgram::InstallFormatToolbar(_field.get(), rawTextEdit);
+-	}
++	// Starkgram: toolbar checks its toggle live, so on/off and the
++	// close button work without restarting the chat.
++	Starkgram::InstallFormatToolbar(_field.get(), rawTextEdit);
+ 	rpl::merge(
+ 		_field->scrollTop().changes() | rpl::to_empty,
+ 		base::qt_signal_producer(
+diff --git a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+--- a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+@@ -3863,7 +3863,8 @@
+ 
+ ListWidget::VideoUserpic *ListWidget::validateVideoUserpic(
+ 		not_null<PeerData*> peer) {
+-	if (!peer->isPremium()
++	if (!StarkgramSettings::getInstance().animatedProfilePhotos()
++		|| PowerSaving::On(PowerSaving::kAnimations)
+ 		|| peer->userpicPhotoUnknown()
+ 		|| !peer->userpicHasVideo()) {
+ 		_videoUserpics.remove(peer);
+diff --git a/Telegram/SourceFiles/settings/sections/settings_folders.cpp b/Telegram/SourceFiles/settings/sections/settings_folders.cpp
+--- a/Telegram/SourceFiles/settings/sections/settings_folders.cpp
++++ b/Telegram/SourceFiles/settings/sections/settings_folders.cpp
+@@ -509,7 +509,9 @@
+ 		const auto row = find(button);
+ 		if (row->removed || row->removePeersRequestId > 0) {
+ 			return;
+-		} else if (row->filter.chatlist() && !row->removePeersRequestId) {
++		} else if (row->filter.id() > 0
++				&& row->filter.chatlist()
++				&& !row->removePeersRequestId) {
+ 			row->removePeersRequestId = session->api().request(
+ 				MTPchatlists_GetLeaveChatlistSuggestions(
+ 					MTP_inputChatlistDialogFilter(
+@@ -639,7 +641,8 @@
+ 	});
+ 
+ 	const auto prepareGoodIdsForNewFilters = [=] {
+-		const auto &list = session->data().chatsFilters().list();
++		const auto &filters = session->data().chatsFilters();
++		const auto &list = filters.list();
+ 
+ 		auto localId = 1;
+ 		const auto chooseNextId = [&] {
+@@ -649,6 +652,14 @@
+ 			}
+ 			return localId;
+ 		};
++		// Starkgram: beyond the server limit new folders are local-only.
++		auto serverUsed = filters.serverCount();
++		for (const auto &row : state->rows) {
++			if (row.removed && row.filter.id() > 0) {
++				--serverUsed;
++			}
++		}
++		auto nextLocalId = filters.nextLocalId();
+ 		auto result = base::flat_map<not_null<FilterRowButton*>, FilterId>();
+ 		for (auto &row : state->rows) {
+ 			const auto id = row.filter.id();
+@@ -656,7 +667,12 @@
+ 				continue;
+ 			} else if (!id
+ 				|| !ranges::contains(list, id, &Data::ChatFilter::id)) {
+-				result.emplace(row.button, chooseNextId());
++				if (serverUsed < filters.serverLimit()) {
++					++serverUsed;
++					result.emplace(row.button, chooseNextId());
++				} else {
++					result.emplace(row.button, nextLocalId--);
++				}
+ 			}
+ 		}
+ 		return result;
+@@ -688,7 +704,9 @@
+ 			if (removed && (i == end(list) || id == FilterId(0))) {
+ 				continue;
+ 			} else if (!removed && i != end(list) && *i == row.filter) {
+-				order.push_back(id);
++				if (!Data::IsLocalChatFilter(id)) {
++					order.push_back(id);
++				}
+ 				continue;
+ 			}
+ 			const auto newId = ids.take(row.button).value_or(id);
+@@ -702,6 +720,16 @@
+ 			const auto tl = removed
+ 				? MTPDialogFilter()
+ 				: row.filter.tl(newId);
++			if (Data::IsLocalChatFilter(newId)) {
++				// Starkgram: apply + persist locally, never sync.
++				updates.push_back(MTP_updateDialogFilter(
++					MTP_flags(removed
++						? MTPDupdateDialogFilter::Flag(0)
++						: MTPDupdateDialogFilter::Flag::f_filter),
++					MTP_int(newId),
++					tl));
++				continue;
++			}
+ 			const auto removeChatlistWithChats = removed
+ 				&& row.filter.chatlist()
+ 				&& !row.removePeers.empty();
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -42,6 +42,9 @@
+ #include <QFileInfo>
+ #include <QTimer>
+ #include <QToolButton>
++
++#include <algorithm>
++#include <memory>
+ 
+ namespace Starkgram {
+ namespace {
+@@ -199,6 +202,20 @@
+ 	{"badge_default","Predefinito","Default","По умолчанию"},
+ 	{"badge_red_gold","Rosso / Oro","Red / Gold","Красный / Золотой"},
+ 	{"appearance_custom","Font, vetro, sfondo e badge","Font, glass, background and badge","Шрифт, стекло, фон и значок"},
++	{"animated_avatars","Foto profilo animate senza Premium","Animated profile photos without Premium","Анимированные фото профиля без Premium"},
++	{"animated_avatars_desc","I video profilo si riproducono in lista chat e nelle chat anche senza Premium. Con risparmio energetico (animazioni) o toggle spento resta la foto statica e non si scarica il video.","Profile videos play in the chat list and in chats even without Premium. With power saving (animations) or this toggle off, the static photo stays and no video is downloaded.","Видео профиля воспроизводятся в списке чатов и в чатах даже без Premium. При энергосбережении (анимации) или выключенном переключателе остаётся статичное фото, видео не скачивается."},
++	{"unlimited_folders","Cartelle chat illimitate senza Premium","Unlimited chat folders without Premium","Безлимитные папки чатов без Premium"},
++	{"close","Chiudi","Close","Закрыть"},
++	{"back","Indietro","Back","Назад"},
++	{"format_bold","Grassetto (tutto il messaggio)","Bold (whole message)","Жирный (всё сообщение)"},
++	{"format_italic","Corsivo (tutto il messaggio)","Italic (whole message)","Курсив (всё сообщение)"},
++	{"format_underline","Sottolineato (tutto il messaggio)","Underline (whole message)","Подчёркнутый (всё сообщение)"},
++	{"format_strike","Barrato (tutto il messaggio)","Strikethrough (whole message)","Зачёркнутый (всё сообщение)"},
++	{"format_spoiler","Spoiler (tutto il messaggio)","Spoiler (whole message)","Спойлер (всё сообщение)"},
++	{"format_mono","Monospaziato (tutto il messaggio)","Monospace (whole message)","Моноширинный (всё сообщение)"},
++	{"format_quote","Citazione (tutto il messaggio)","Quote (whole message)","Цитата (всё сообщение)"},
++	{"format_code","Codice (tutto il messaggio)","Code (whole message)","Код (всё сообщение)"},
++	{"unlimited_folders_desc","Oltre il limite del server le cartelle extra restano solo su questo dispositivo (Starkgram): non si sincronizzano, non si possono condividere con link e non si perdono al riavvio. Quelle entro il limite si sincronizzano normalmente.","Folders beyond the server limit stay only on this device (Starkgram): they do not sync, cannot be shared by link, and survive restarts. Folders within the limit sync normally.","Папки сверх лимита сервера остаются только на этом устройстве (Starkgram): не синхронизируются, не делятся по ссылке и сохраняются после перезапуска. Папки в пределах лимита синхронизируются как обычно."},
+ };
+ 
+ QString DataDir() {
+@@ -350,7 +367,17 @@
+  auto save=[&](const QJsonArray &a){ QFile file(path);
+   if(file.open(QIODevice::WriteOnly|QIODevice::Truncate)) file.write(QJsonDocument(a).toJson()); };
+  auto albums=load();
+- QDialog dialog(parent); dialog.setWindowTitle(Tr(u"audio_albums"_q)); dialog.resize(560,520);
++	QDialog dialog(parent ? parent->window() : nullptr);
++	dialog.setWindowTitle(Tr(u"audio_albums"_q)); dialog.resize(560,520);
++	dialog.setModal(true);
++	dialog.setWindowFlags(dialog.windowFlags()
++		| Qt::WindowCloseButtonHint);
++	dialog.setStyleSheet(u"QDialog{background:#171012;color:#FFF3D6;}"
++		"QListWidget{background:#241418;color:#FFF3D6;"
++		"border:1px solid #E8B33C;border-radius:8px;}"
++		"QPushButton{background:#2A171B;color:#FFF3D6;"
++		"border:1px solid #E8B33C;border-radius:8px;padding:6px 12px;}"
++		"QPushButton:hover{background:#C1272D;}"_q);
+  auto *layout=new QVBoxLayout(&dialog); auto *list=new QListWidget(&dialog); layout->addWidget(list);
+  auto refresh=[&]{ list->clear();
+   for(int ai=0;ai<albums.size();++ai){ const auto album=albums[ai].toObject();
+@@ -369,6 +396,7 @@
+  auto addBtn2=[&](const QString &key){ auto *b=new QPushButton(Tr(key),&dialog); row2->addWidget(b); return b; };
+  auto *play=addBtn2(u"play_sticker"_q); auto *move=addBtn2(u"move_sticker"_q);
+  auto *delSticker=addBtn2(u"delete_sticker"_q);
++	auto *back=addBtn2(u"back"_q);
+  auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog); layout->addWidget(buttons);
+  auto cur=[&]{ const auto *i=list->currentItem();
+   return i?QPair<int,int>(i->data(Qt::UserRole).toInt(),i->data(Qt::UserRole+1).toInt()):QPair<int,int>(-1,-1); };
+@@ -408,7 +436,13 @@
+   auto album=albums[c.first].toObject(); auto stickers=album.value(u"stickers"_q).toArray();
+   QFile::remove(stickers[c.second].toString()); stickers.removeAt(c.second);
+   album[u"stickers"_q]=stickers; albums[c.first]=album; save(albums); refresh(); });
+- QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject); dialog.exec();
++	QObject::connect(back,&QPushButton::clicked,&dialog,&QDialog::reject);
++	QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
++	QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
++	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++		close->setText(Tr(u"close"_q));
++	}
++	dialog.exec();
+ }
+ 
+ void RecordBadgeSignal(qint64 peerId) {
+@@ -477,35 +511,159 @@
+ }
+ 
+ void InstallFormatToolbar(QWidget *field, QTextEdit *raw) {
+- if(!field||!raw||field->findChild<QWidget*>(u"starkgramFormatToolbar"_q)) return;
+- auto *bar=new QWidget(field->parentWidget()?field->parentWidget():field);
+- bar->setObjectName(u"starkgramFormatToolbar"_q);
+- bar->setStyleSheet(u"background:rgba(20,20,20,210);border-radius:8px;"_q);
+- auto *layout=new QHBoxLayout(bar); layout->setContentsMargins(4,2,4,2); layout->setSpacing(2);
+- const QVector<QPair<QString,QString>> actions={
+-  {u"B"_q,u"**"_q},{u"I"_q,u"__"_q},{u"U"_q,u"++"_q},{u"S"_q,u"~~"_q},
+-  {u"👁"_q,u"||"_q},{u"</>"_q,u"`"_q},{u"❝"_q,u"> "_q},{u"{}"_q,u"```"_q}};
+- for(const auto &action:actions){
+-  auto *button=new QToolButton(bar); button->setText(action.first);
+-  button->setStyleSheet(u"color:white;font-weight:bold;"_q);
+-  layout->addWidget(button);
+-  const auto marker=action.second;
+-  QObject::connect(button,&QToolButton::clicked,bar,[raw,marker]{
+-   const auto text=raw->toPlainText(); if(text.trimmed().isEmpty()) return;
+-   QString wrapped;
+-   if(marker==u"> "_q){
+-    QStringList lines=text.split(u'\n');
+-    for(auto &line:lines) line=line.startsWith(marker)?line.mid(2):marker+line;
+-    wrapped=lines.join(u'\n');
+-   } else wrapped=ToggleWholeMessageFormat(text,marker);
+-   auto cursor=raw->textCursor(); cursor.select(QTextCursor::Document);
+-   cursor.insertText(wrapped); raw->setFocus(); }); }
+- bar->adjustSize();
+- auto place=[field,bar]{
+-  bar->move(field->x(),std::max(0,field->y()-bar->height()-4)); bar->raise(); bar->show(); };
+- place();
+- auto *timer=new QTimer(bar);
+- QObject::connect(timer,&QTimer::timeout,bar,place); timer->start(500);
++	if (!field || !raw) {
++		return;
++	}
++	const auto parent = field->parentWidget()
++		? field->parentWidget() : field;
++	if (const auto existing = parent->findChild<QWidget*>(
++			u"starkgramFormatToolbar"_q)) {
++		existing->setProperty("starkgramDismissed", false);
++		return;
++	}
++	auto *bar = new QWidget(parent);
++	bar->setObjectName(u"starkgramFormatToolbar"_q);
++	bar->setStyleSheet(
++		u"QWidget#starkgramFormatToolbar{"
++		"background:rgba(23,16,18,235);"
++		"border:1px solid #E8B33C;border-radius:10px;}"
++		"QToolButton{color:#FFF3D6;background:transparent;"
++		"border:1px solid transparent;border-radius:7px;"
++		"padding:3px 7px;font-weight:bold;}"
++		"QToolButton:hover{background:#C1272D;}"
++		"QToolButton:checked{background:#C1272D;"
++		"border-color:#E8B33C;color:#FFFFFF;}"
++		"QToolButton:disabled{color:rgba(255,243,214,90);}"_q);
++	auto *layout = new QHBoxLayout(bar);
++	layout->setContentsMargins(5, 3, 5, 3);
++	layout->setSpacing(2);
++	struct Action {
++		QString label;
++		QString marker;
++		QString tooltipKey;
++	};
++	const auto actions = QVector<Action>{
++		{ u"B"_q, u"**"_q, u"format_bold"_q },
++		{ u"I"_q, u"__"_q, u"format_italic"_q },
++		{ u"U"_q, u"++"_q, u"format_underline"_q },
++		{ u"S"_q, u"~~"_q, u"format_strike"_q },
++		{ u"👁"_q, u"||"_q, u"format_spoiler"_q },
++		{ u"</>"_q, u"`"_q, u"format_mono"_q },
++		{ u"❝"_q, u"> "_q, u"format_quote"_q },
++		{ u"{}"_q, u"```"_q, u"format_code"_q },
++	};
++	const auto buttons = std::make_shared<QVector<QToolButton*>>();
++	for (const auto &action : actions) {
++		auto *button = new QToolButton(bar);
++		button->setText(action.label);
++		button->setToolTip(Tr(action.tooltipKey));
++		button->setCheckable(true);
++		button->setFocusPolicy(Qt::NoFocus);
++		button->setCursor(Qt::PointingHandCursor);
++		layout->addWidget(button);
++		buttons->push_back(button);
++		const auto marker = action.marker;
++		QObject::connect(button, &QToolButton::clicked, bar,
++				[raw, marker] {
++			const auto text = raw->toPlainText();
++			if (text.trimmed().isEmpty()) {
++				return;
++			}
++			QString wrapped;
++			if (marker == u"> "_q) {
++				auto lines = text.split(u'\n');
++				const auto quoted = std::all_of(
++					lines.begin(), lines.end(),
++					[](const QString &line) {
++						return line.isEmpty()
++							|| line.startsWith(u"> "_q);
++					});
++				for (auto &line : lines) {
++					if (line.isEmpty()) {
++						continue;
++					}
++					line = quoted
++						? line.mid(2) : (marker + line);
++				}
++				wrapped = lines.join(u'\n');
++			} else if (marker == u"```"_q
++					&& !text.startsWith(marker)) {
++				wrapped = marker + u'\n' + text + u'\n' + marker;
++			} else if (marker == u"```"_q) {
++				wrapped = text.mid(3, text.size() - 6).trimmed();
++			} else {
++				wrapped = ToggleWholeMessageFormat(text, marker);
++			}
++			auto cursor = raw->textCursor();
++			const auto position = cursor.position();
++			cursor.select(QTextCursor::Document);
++			cursor.insertText(wrapped);
++			cursor.setPosition(std::min(
++				position, int(wrapped.size())));
++			raw->setTextCursor(cursor);
++			raw->setFocus();
++		});
++	}
++	auto *close = new QToolButton(bar);
++	close->setText(u"✕"_q);
++	close->setToolTip(Tr(u"close"_q));
++	close->setFocusPolicy(Qt::NoFocus);
++	close->setCursor(Qt::PointingHandCursor);
++	layout->addWidget(close);
++	QObject::connect(close, &QToolButton::clicked, bar, [bar, raw] {
++		bar->setProperty("starkgramDismissed", true);
++		bar->hide();
++		raw->setFocus();
++	});
++	const auto refreshState = [raw, buttons, actions] {
++		const auto text = raw->toPlainText();
++		for (auto i = 0; i < buttons->size(); ++i) {
++			const auto &marker = actions[i].marker;
++			const auto active = (marker == u"> "_q)
++				? text.startsWith(marker)
++				: (text.size() > marker.size() * 2
++					&& text.startsWith(marker)
++					&& text.endsWith(marker));
++			(*buttons)[i]->setChecked(active);
++			(*buttons)[i]->setEnabled(!text.trimmed().isEmpty());
++		}
++	};
++	QObject::connect(raw, &QTextEdit::textChanged, bar, refreshState);
++	refreshState();
++	bar->adjustSize();
++	bar->hide();
++	const auto place = [field, raw, bar] {
++		if (!StarkgramSettings::getInstance().starkFormatToolbar()
++				|| !field->isVisible()
++				|| !field->window()->isActiveWindow()) {
++			bar->hide();
++			return;
++		}
++		if (bar->property("starkgramDismissed").toBool()) {
++			if (!raw->hasFocus()) {
++				bar->setProperty("starkgramDismissed", false);
++			}
++			bar->hide();
++			return;
++		}
++		if (!raw->hasFocus() && raw->toPlainText().trimmed().isEmpty()) {
++			bar->hide();
++			return;
++		}
++		const auto parent = bar->parentWidget();
++		const auto topLeft = field->mapTo(parent, QPoint(0, 0));
++		const auto x = std::clamp(
++			topLeft.x(), 0,
++			std::max(0, parent->width() - bar->width()));
++		const auto y = std::max(0, topLeft.y() - bar->height() - 4);
++		bar->move(x, y);
++		bar->raise();
++		bar->show();
++	};
++	auto *timer = new QTimer(bar);
++	QObject::connect(timer, &QTimer::timeout, bar, place);
++	timer->start(250);
++	place();
+ }
+ 
+ QString CountdownText() {
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+@@ -944,6 +944,25 @@
+ 	val = std::clamp(val, 0, 9);
+ 	if (_badgeVariant.current() == val) return;
+ 	_badgeVariant = val;
++	save();
++}
++
++void StarkgramSettings::setAnimatedProfilePhotos(bool val) {
++	if (_animatedProfilePhotos.current() == val) return;
++	_animatedProfilePhotos = val;
++	save();
++}
++
++void StarkgramSettings::setUnlimitedChatFolders(bool val) {
++	if (_unlimitedChatFolders.current() == val) return;
++	_unlimitedChatFolders = val;
++	save();
++}
++
++void StarkgramSettings::setLocalChatFolders(
++		const std::vector<QString> &val) {
++	if (_localChatFolders == val) return;
++	_localChatFolders = val;
+ 	save();
+ }
+ 
+@@ -1533,6 +1552,9 @@
+ 		{"appFontPath", s._appFontPath.current()},
+ 		{"hiddenMenuActions", s._hiddenMenuActions},
+ 		{"chatBackgrounds", s._chatBackgrounds},
++		{"animatedProfilePhotos", s._animatedProfilePhotos.current()},
++		{"unlimitedChatFolders", s._unlimitedChatFolders.current()},
++		{"localChatFolders", s._localChatFolders},
+ 		{"disableAds", s._disableAds.current()},
+ 		{"disableStories", s._disableStories.current()},
+ 		{"disableCustomBackgrounds", s._disableCustomBackgrounds.current()},
+@@ -1693,6 +1715,9 @@
+ 	s._appFontPath = ValueOr(j, "appFontPath", defaults._appFontPath.current());
+ 	s._hiddenMenuActions = ValueOr(j, "hiddenMenuActions", defaults._hiddenMenuActions);
+ 	s._chatBackgrounds = ValueOr(j, "chatBackgrounds", defaults._chatBackgrounds);
++	s._animatedProfilePhotos = ValueOr(j, "animatedProfilePhotos", defaults._animatedProfilePhotos.current());
++	s._unlimitedChatFolders = ValueOr(j, "unlimitedChatFolders", defaults._unlimitedChatFolders.current());
++	s._localChatFolders = ValueOr(j, "localChatFolders", defaults._localChatFolders);
+ 	s._disableAds = ValueOr(j, "disableAds", defaults._disableAds.current());
+ 	s._disableStories = ValueOr(j, "disableStories", defaults._disableStories.current());
+ 	s._disableCustomBackgrounds = ValueOr(j, "disableCustomBackgrounds", defaults._disableCustomBackgrounds.current());
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.h b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.h
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+@@ -330,6 +330,9 @@
+ 	[[nodiscard]] int badgeVariant() const { return _badgeVariant.current(); }
+ 	[[nodiscard]] const QString &appFontFamily() const { return _appFontFamily.current(); }
+ 	[[nodiscard]] const QString &appFontPath() const { return _appFontPath.current(); }
++	[[nodiscard]] bool animatedProfilePhotos() const { return _animatedProfilePhotos.current(); }
++	[[nodiscard]] bool unlimitedChatFolders() const { return _unlimitedChatFolders.current(); }
++	[[nodiscard]] const std::vector<QString> &localChatFolders() const { return _localChatFolders; }
+ 	[[nodiscard]] bool disableAds() const { return _disableAds.current(); }
+ 	[[nodiscard]] bool disableStories() const { return _disableStories.current(); }
+ 	[[nodiscard]] bool disableCustomBackgrounds() const { return _disableCustomBackgrounds.current(); }
+@@ -468,6 +471,9 @@
+ 	void setBadgeVariant(int val);
+ 	void setAppFontFamily(const QString &val);
+ 	void setAppFontPath(const QString &val);
++	void setAnimatedProfilePhotos(bool val);
++	void setUnlimitedChatFolders(bool val);
++	void setLocalChatFolders(const std::vector<QString> &val);
+ 	void setDisableAds(bool val);
+ 	void setDisableStories(bool val);
+ 	void setDisableCustomBackgrounds(bool val);
+@@ -799,6 +805,9 @@
+ 	rpl::variable<int> _badgeVariant = 0;
+ 	rpl::variable<QString> _appFontFamily;
+ 	rpl::variable<QString> _appFontPath;
++	rpl::variable<bool> _animatedProfilePhotos = true;
++	rpl::variable<bool> _unlimitedChatFolders = true;
++	std::vector<QString> _localChatFolders;
+ 	rpl::variable<bool> _disableAds = true;
+ 	rpl::variable<bool> _disableStories = false;
+ 	rpl::variable<bool> _disableCustomBackgrounds = false;
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+@@ -35,12 +35,23 @@
+ #include "styles/style_settings.h"
+ #include "styles/style_wallet.h"
+ 
++#include <QtGui/QBrush>
++#include <QtGui/QColor>
++#include <QtGui/QLinearGradient>
++
+ namespace Settings {
+ 
+ using namespace Builder;
+ using namespace StarkgramBuilder;
+ 
+ namespace {
++
++[[nodiscard]] QBrush StarkGradientBrush() {
++	auto gradient = QLinearGradient(0, 0, 0, 28);
++	gradient.setColorAt(0., QColor(0xC1, 0x27, 0x2D));
++	gradient.setColorAt(1., QColor(0xE8, 0xB3, 0x3C));
++	return QBrush(gradient);
++}
+ 
+ bool HasDrawerBots(not_null<Window::SessionController*> controller) {
+ 	// todo: maybe iterate through all accounts
+@@ -182,9 +193,23 @@
+ 		.getter = &StarkgramSettings::singleCornerRadius,
+ 		.setter = &StarkgramSettings::setSingleCornerRadius,
+ 	});
+-
++	starkgram.addSettingToggle({
++		.id = u"starkgram/animatedProfilePhotos"_q,
++		.title = rpl::single(Starkgram::Tr(u"animated_avatars"_q)),
++		.getter = &StarkgramSettings::animatedProfilePhotos,
++		.setter = &StarkgramSettings::setAnimatedProfilePhotos,
++		.icon = {
++			.icon = &st::menuIconPhoto,
++			.backgroundBrush = StarkGradientBrush(),
++		},
++		.keywords = { u"starkgram"_q, u"avatar"_q, u"animated"_q,
++			u"premium"_q },
++	});
+ 	builder.addSkip();
+ 	builder.addDividerText(tr::starkgram_SingleCornerRadiusDescription());
++	builder.addSkip();
++	builder.addDividerText(
++		rpl::single(Starkgram::Tr(u"animated_avatars_desc"_q)));
+ 	builder.addSkip();
+ }
+ 
+@@ -265,6 +290,23 @@
+ 	builder.addSubsectionTitle(tr::starkgram_ChatFoldersHeader());
+ 
+ 	starkgram.addSettingToggle({
++		.id = u"starkgram/unlimitedChatFolders"_q,
++		.title = rpl::single(Starkgram::Tr(u"unlimited_folders"_q)),
++		.getter = &StarkgramSettings::unlimitedChatFolders,
++		.setter = &StarkgramSettings::setUnlimitedChatFolders,
++		.icon = {
++			.icon = &st::menuIconTagFilter,
++			.backgroundBrush = StarkGradientBrush(),
++		},
++		.keywords = { u"starkgram"_q, u"folders"_q, u"unlimited"_q,
++			u"premium"_q },
++	});
++	builder.addSkip();
++	builder.addDividerText(
++		rpl::single(Starkgram::Tr(u"unlimited_folders_desc"_q)));
++	builder.addSkip();
++
++	starkgram.addSettingToggle({
+ 		.id = u"starkgram/hideNotificationCounters"_q,
+ 		.altIds = { u"starkgram/tabCounter"_q },
+ 		.title = tr::starkgram_HideNotificationCounters(),

@@ -19,7 +19,7 @@
 </p>
 
 > ⚠️ **Honest status:** Starkgram Desktop is work in progress. The features
-> below are implemented in code (patches `0001`–`0008` on a pinned GPL
+> below are implemented in code (patches `0001`–`0009` on a pinned GPL
 > base), but **no build has been tested on real Windows/Linux yet**.
 > Published ≠ compiled ≠ tested. First public builds will land in
 > [Releases](https://github.com/Nikushh/Starkgram-Desktop/releases).
@@ -45,6 +45,15 @@
 - 🏅 **Starkgram profile badge** — see who else is on Starkgram, only
   from a verified recent signal or profile marker. Never a false
   "not using Starkgram" claim, no telemetry.
+- 🎞️ **Animated profile photos without Premium** — profile videos play
+  in the chat list and in chats; power saving (animations) or the
+  toggle off keeps the static photo and downloads nothing.
+- 🗂️ **Unlimited chat folders without Premium** — folders beyond the
+  server limit stay local-only on this device (no sync, no share
+  links, survive restarts); folders within the limit sync normally.
+- ✍️ **Format toolbar** — B/I/U/S/spoiler/mono/quote/code for the whole
+  message, red/gold, with a close button; audio-sticker albums panel
+  closes with Back/Close/Esc.
 - 🔄 **Update button** — checks GitHub Releases only when you tap it.
   No background polling, no silent installs.
 - Plus: searchable localized settings menu (🇮🇹 Italiano / 🇬🇧 English /
@@ -74,6 +83,9 @@
 | New Year / countdown / streaks | 🧪 | 🧪 | 🧪 |
 | Filters, shadow ban, StarkForward | 🧪 | 🧪 | 🧪 |
 | Message Shot | 🧪 | 🧪 | 🧪 |
+| Animated profile photos, no Premium | 🧪 | 🧪 | 🧪 |
+| Unlimited folders (extra = local-only) | 🧪 | 🧪 | 🧪 |
+| Format toolbar + audio-sticker panel close | 🧪 | 🧪 | 🧪 |
 
 Full honest checklist: [`FEATURES.md`](FEATURES.md).
 
