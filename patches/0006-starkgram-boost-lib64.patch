@@ -1,0 +1,12 @@
+diff --git a/Telegram/build/docker/centos_env/Dockerfile b/Telegram/build/docker/centos_env/Dockerfile
+--- a/Telegram/build/docker/centos_env/Dockerfile
++++ b/Telegram/build/docker/centos_env/Dockerfile
+@@ -937,7 +937,7 @@ FROM builder AS boost
+ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
+ curl -sSL https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.gz | tar -xz
+ cd boost_*
+-./bootstrap.sh --prefix=/usr/src/boost-cache/usr/local --with-libraries=regex
++./bootstrap.sh --prefix=/usr/src/boost-cache/usr/local --libdir=/usr/src/boost-cache/usr/local/lib64 --with-libraries=regex
+ ./b2 release link=static cflags="$CFLAGS" cxxflags="$CXXFLAGS" linkflags="$LDFLAGS" -j$(nproc) install
+ cd ..
+ rm -rf boost_*

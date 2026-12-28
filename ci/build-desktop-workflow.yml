@@ -54,6 +54,8 @@ jobs:
           # Upstream prepare.py aborts unless run from Native Tools prompt
           # (requires Platform=x64 etc. set by vcvars). Locate VS, prefer
           # toolset 14.44 for x64 per upstream docs, export env to later steps.
+          # PSModulePath excluded: pwsh (PS7) value breaks powershell 5.1
+          # module autoload (Get-FileHash CommandNotFound in opus stage).
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw "Visual Studio with VC tools not found" }
@@ -66,7 +68,7 @@ jobs:
           $envDump = cmd /c "`"$vcvars`" $arg >nul && set"
           if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed" }
           foreach ($line in $envDump) {
-            if ($line -match '^([^=]+)=(.*)$' -and $matches[1] -notmatch '^(_|.*\()') {
+            if ($line -match '^([^=]+)=(.*)$' -and $matches[1] -notmatch '^(_|.*\(|PSModulePath$)') {
               "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             }
           }
@@ -88,7 +90,7 @@ jobs:
           $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           $env:PATH = "$dir;$env:PATH"
           Get-Command jom
-          cmd /c "where jom && where cmake && where ninja && where perl && where python && where nmake && where msbuild && where git"
+          cmd /c "powershell -Command \"Get-Command Get-FileHash\" && where jom && where cmake && where ninja && where perl && where python && where nmake && where msbuild && where git"
           if ($LASTEXITCODE -ne 0) { throw "required Windows build tool missing (see where output above)" }
 
       - name: Restore build cache (Linux Docker layers + out, Windows Libraries + out)
@@ -129,7 +131,7 @@ jobs:
             docker buildx create --use --name starkgram-builder 2>/dev/null || docker buildx use starkgram-builder
             (cd Telegram/build/docker/centos_env && poetry install && poetry run gen_dockerfile | docker buildx build --cache-from "type=local,src=$RUNNER_TEMP/docker-cache" --cache-to "type=local,dest=$RUNNER_TEMP/docker-cache-new,mode=max" -t tdesktop:centos_env --load -)
             rm -rf "$RUNNER_TEMP/docker-cache" && mv "$RUNNER_TEMP/docker-cache-new" "$RUNNER_TEMP/docker-cache"
-            docker run --rm -u "$(id -u)" -v "$PWD:/usr/src/tdesktop" tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID="$TELEGRAM_API_ID" -D TDESKTOP_API_HASH="$TELEGRAM_API_HASH"
+            docker run --rm -u "$(id -u)" -v "$PWD:/usr/src/tdesktop" tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID="$TELEGRAM_API_ID" -D TDESKTOP_API_HASH="$TELEGRAM_API_HASH" -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0
           fi
 
       - name: Save build cache (even on failure)
