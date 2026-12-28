@@ -1,0 +1,19 @@
+diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
+--- a/Telegram/CMakeLists.txt
++++ b/Telegram/CMakeLists.txt
+@@ -22,8 +22,15 @@ add_subdirectory(lib_webview)
+ add_subdirectory(codegen)
+ 
+ # Starkgram filters
+ add_subdirectory(lib_icu)
+ # Starkgram filters
++if (NOT TARGET starkgram::lib_icu)
++    if (TARGET icu_regex_minimal)
++        add_library(starkgram::lib_icu ALIAS icu_regex_minimal)
++    elseif (TARGET ayugram::lib_icu)
++        add_library(starkgram::lib_icu ALIAS ayugram::lib_icu)
++    endif()
++endif()
+ 
+ get_filename_component(src_loc SourceFiles REALPATH)
+ get_filename_component(res_loc Resources REALPATH)
