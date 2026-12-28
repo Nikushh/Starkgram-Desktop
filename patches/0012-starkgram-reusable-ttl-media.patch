@@ -1,0 +1,416 @@
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -320,2 +320,7 @@
+ 	{"font_preview_text","Starkgram — anteprima font 1234567890","Starkgram — font preview 1234567890","Starkgram — предпросмотр шрифта 1234567890"},
++	{"reusable_ttl_media","Foto/video a tempo riutilizzabili","Reusable view-once/timed photos & videos","Повторный просмотр фото/видео с таймером"},
++	{"reusable_ttl_media_desc","Le foto e i video in arrivo con timer o visualizzazione singola restano riapribili più volte e salvabili in file/galleria finché non li elimini con Burn. Chat segrete: su Desktop non esistono, quindi non c'è nulla da sbloccare. Media a pagamento: esclusi, mai sbloccati.","Incoming timed or view-once photos and videos stay reopenable multiple times and can be saved to files/gallery until you delete them with Burn. Secret chats: they do not exist on Desktop, so there is nothing to unlock. Paid media: excluded, never unlocked.","Входящие фото и видео с таймером или однократным просмотром можно открывать несколько раз и сохранять в файлы/галерею, пока вы не удалите их через Burn. Секретных чатов на Desktop нет, разблокировать нечего. Платные медиа: исключены, никогда не разблокируются."},
++	{"reusable_ttl_note","Starkgram: puoi rivedere questo media più volte e salvarlo. Usa Burn nel menu per eliminarlo definitivamente da questo dispositivo.","Starkgram: you can view this media multiple times and save it. Use Burn in the menu to delete it permanently from this device.","Starkgram: это медиа можно просматривать несколько раз и сохранять. Используйте Burn в меню, чтобы окончательно удалить его с этого устройства."},
++	{"burn_ttl_media","🔥 Burn — elimina definitivamente","🔥 Burn — delete permanently","🔥 Burn — удалить окончательно"},
++	{"burn_ttl_confirm","Eliminare definitivamente questo media da questo dispositivo? Vengono rimossi cache locale, cronologia salvata Starkgram e il messaggio locale, e non ricomparirà dopo il riavvio. Non viene eliminato dal server né dall'altra persona, e le copie già salvate in file/galleria restano.","Permanently delete this media from this device? The local cache, Starkgram saved history and the local message are removed, and it will not reappear after restart. It is not deleted from the server or for the other person, and copies already saved to files/gallery remain.","Окончательно удалить это медиа с этого устройства? Локальный кэш, сохранённая история Starkgram и локальное сообщение будут удалены, после перезапуска оно не появится. С сервера и у собеседника оно не удаляется, уже сохранённые в файлы/галерею копии останутся."},
+ };
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.h b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.h
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+@@ -335,2 +335,4 @@
+ 	[[nodiscard]] const std::vector<QString> &localChatFolders() const { return _localChatFolders; }
++	[[nodiscard]] bool reusableTtlMedia() const { return _reusableTtlMedia.current(); }
++	[[nodiscard]] bool ttlMediaBurned(const QString &key) const;
+ 	[[nodiscard]] bool disableAds() const { return _disableAds.current(); }
+@@ -475,2 +475,4 @@
+ 	void setLocalChatFolders(const std::vector<QString> &val);
++	void setReusableTtlMedia(bool val);
++	void addBurnedTtlMedia(const QString &key);
+ 	void setDisableAds(bool val);
+@@ -810,2 +810,4 @@
+ 	std::vector<QString> _localChatFolders;
++	rpl::variable<bool> _reusableTtlMedia = true;
++	std::vector<QString> _burnedTtlMedia;
+ 	rpl::variable<bool> _disableAds = true;
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+@@ -960,6 +960,36 @@
+ void StarkgramSettings::setLocalChatFolders(
+ 		const std::vector<QString> &val) {
+ 	if (_localChatFolders == val) return;
+ 	_localChatFolders = val;
+ 	save();
+ }
++
++void StarkgramSettings::setReusableTtlMedia(bool val) {
++	if (_reusableTtlMedia.current() == val) return;
++	_reusableTtlMedia = val;
++	save();
++}
++
++bool StarkgramSettings::ttlMediaBurned(const QString &key) const {
++	for (const auto &burned : _burnedTtlMedia) {
++		if (burned == key) {
++			return true;
++		}
++	}
++	return false;
++}
++
++void StarkgramSettings::addBurnedTtlMedia(const QString &key) {
++	if (key.isEmpty() || ttlMediaBurned(key)) return;
++	_burnedTtlMedia.push_back(key);
++	// WHY: tombstones stop a burned item resurrecting on reload, but
++	// the list must stay bounded; oldest entries are dropped first.
++	constexpr auto kMaxBurnedTtlMedia = size_t(2000);
++	if (_burnedTtlMedia.size() > kMaxBurnedTtlMedia) {
++		_burnedTtlMedia.erase(
++			_burnedTtlMedia.begin(),
++			_burnedTtlMedia.begin()
++				+ (_burnedTtlMedia.size() - kMaxBurnedTtlMedia));
++	}
++	save();
++}
+@@ -1560,2 +1560,4 @@
+ 		{"localChatFolders", s._localChatFolders},
++		{"reusableTtlMedia", s._reusableTtlMedia.current()},
++		{"burnedTtlMedia", s._burnedTtlMedia},
+ 		{"disableAds", s._disableAds.current()},
+@@ -1725,2 +1725,4 @@
+ 	s._localChatFolders = ValueOr(j, "localChatFolders", defaults._localChatFolders);
++	s._reusableTtlMedia = ValueOr(j, "reusableTtlMedia", defaults._reusableTtlMedia.current());
++	s._burnedTtlMedia = ValueOr(j, "burnedTtlMedia", defaults._burnedTtlMedia);
+ 	s._disableAds = ValueOr(j, "disableAds", defaults._disableAds.current());
+diff --git a/Telegram/SourceFiles/history/history_item.h b/Telegram/SourceFiles/history/history_item.h
+--- a/Telegram/SourceFiles/history/history_item.h
++++ b/Telegram/SourceFiles/history/history_item.h
+@@ -285,2 +285,7 @@
+ 	[[nodiscard]] bool isTtlCoveredMedia() const;
++	// Starkgram reusable view-once/timed photo/video (patch 0012).
++	[[nodiscard]] QString starkgramTtlMediaKey() const;
++	[[nodiscard]] bool isStarkgramReusableTtlMedia() const;
++	[[nodiscard]] bool isStarkgramTtlMediaViewed() const;
++	void burnStarkgramTtlMediaLocally();
+ 	[[nodiscard]] TimeId mediaDestroyAt() const;
+diff --git a/Telegram/SourceFiles/history/history_item.cpp b/Telegram/SourceFiles/history/history_item.cpp
+--- a/Telegram/SourceFiles/history/history_item.cpp
++++ b/Telegram/SourceFiles/history/history_item.cpp
+@@ -97,2 +97,3 @@
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/data/messages_storage.h"
+ #include "starkgram/features/filters/filters_controller.h"
+@@ -118,17 +118,25 @@
+-[[nodiscard]] bool ShowTtlMediaAsExpired(
+-		not_null<HistoryItem*> item,
+-		const MTPMessageMedia &media) {
+-	if (StarkgramSettings::getInstance().saveDeletedMessages()) {
+-		return false;
+-	}
+-	if (item->out() || item->hasUnreadMediaFlag()) {
+-		return false;
+-	}
+-	return media.match([](const MTPDmessageMediaPhoto &data) {
+-		return data.vttl_seconds().has_value();
+-	}, [](const MTPDmessageMediaDocument &data) {
+-		return data.vttl_seconds().has_value();
+-	}, [](const auto &) {
+-		return false;
+-	});
+-}
++[[nodiscard]] bool ShowTtlMediaAsExpired(
++		not_null<HistoryItem*> item,
++		const MTPMessageMedia &media) {
++	const auto &settings = StarkgramSettings::getInstance();
++	if (settings.saveDeletedMessages()) {
++		return false;
++	}
++	if (item->out() || item->hasUnreadMediaFlag()) {
++		return false;
++	}
++	// Starkgram: incoming photo/video TTL media stays reopenable
++	// after being viewed, unless Burn left a local tombstone. Paid
++	// media is a different media type and never reaches this branch;
++	// secret chats do not exist on Desktop.
++	const auto reusable = settings.reusableTtlMedia()
++		&& !settings.ttlMediaBurned(item->starkgramTtlMediaKey());
++	return media.match([&](const MTPDmessageMediaPhoto &data) {
++		return data.vttl_seconds().has_value() && !reusable;
++	}, [&](const MTPDmessageMediaDocument &data) {
++		return data.vttl_seconds().has_value()
++			&& !(reusable && data.is_video());
++	}, [](const auto &) {
++		return false;
++	});
++}
+@@ -1931,4 +1931,6 @@
+-	} else if (isBurnt()
+-		&& !Has<HistoryServiceSelfDestruct>()
+-		&& StarkgramSettings::getInstance().saveDeletedMessages()) {
++	} else if (isBurnt()
++		&& (isStarkgramReusableTtlMedia()
++			|| (!Has<HistoryServiceSelfDestruct>()
++				&& StarkgramSettings::getInstance()
++					.saveDeletedMessages()))) {
+ 		return false;
+@@ -3149,1 +3149,63 @@
++QString HistoryItem::starkgramTtlMediaKey() const {
++	return QString::number(_history->session().userId().bare)
++		+ u":"_q
++		+ QString::number(_history->peer->id.value)
++		+ u":"_q
++		+ QString::number(id.bare);
++}
++
++bool HistoryItem::isStarkgramReusableTtlMedia() const {
++	const auto media = _media.get();
++	if (!media || out() || !media->ttlSeconds()) {
++		return false;
++	}
++	// Paid media (invoice/extended media) is never unlocked.
++	if ((media->invoice() && media->invoice()->isPaidMedia)
++		|| hasUnpaidContent()) {
++		return false;
++	}
++	const auto document = media->document();
++	if (!media->photo()
++		&& !(document && document->isVideoFile())) {
++		return false;
++	}
++	const auto &settings = StarkgramSettings::getInstance();
++	return settings.reusableTtlMedia()
++		&& !settings.ttlMediaBurned(starkgramTtlMediaKey());
++}
++
++bool HistoryItem::isStarkgramTtlMediaViewed() const {
++	return isStarkgramReusableTtlMedia() && isBurnt();
++}
++
++void HistoryItem::burnStarkgramTtlMediaLocally() {
++	if (!isStarkgramTtlMediaViewed()) {
++		return;
++	}
++	// Local only: tombstone, saved history, cache and the local
++	// message. Nothing is sent to the server and copies already
++	// saved to files/gallery are not touched.
++	StarkgramSettings::getInstance().addBurnedTtlMedia(
++		starkgramTtlMediaKey());
++	StarkgramMessages::removeDeletedMessage(this);
++	for (const auto &revision
++			: StarkgramMessages::getEditedMessages(this, 0, 0, 10000)) {
++		StarkgramMessages::removeEditedMessage(revision.fakeId);
++	}
++	unarmMediaDestroy();
++	applyTTL(0);
++	const auto media = this->media();
++	if (const auto document = media ? media->document() : nullptr) {
++		document->cancel();
++		if (const auto active = document->activeMediaView()) {
++			active->setBytes(QByteArray());
++		}
++		_history->owner().cache().remove(document->cacheKey());
++		_history->owner().cache().remove(
++			document->goodThumbnailCacheKey());
++	} else if (const auto photo = media ? media->photo() : nullptr) {
++		photo->clearLocalCache();
++	}
++	_history->owner().destroyMessageWithCacheCleanup(this);
++}
+ void HistoryItem::clearMediaAsExpired() {
+@@ -3200,6 +3200,12 @@
+ void HistoryItem::clearMediaAsExpired() {
+ 	const auto media = this->media();
+ 	if (!media || !media->ttlSeconds()) {
+ 		return;
+ 	}
++	if (isStarkgramReusableTtlMedia()) {
++		unarmMediaDestroy();
++		RemoveComponents(HistoryServiceSelfDestruct::Bit());
++		_history->owner().requestItemViewRefresh(this);
++		return;
++	}
+ 	const auto &settings = StarkgramSettings::getInstance();
+@@ -3586,5 +3586,6 @@
+-bool HistoryItem::allowsMediaDownloadControls() const {
+-	return !forbidsSaving()
+-		&& _history->peer->allowsForwarding()
+-		&& (!_media || _media->allowsForward());
+-}
++bool HistoryItem::allowsMediaDownloadControls() const {
++	return isStarkgramReusableTtlMedia()
++		|| (!forbidsSaving()
++			&& _history->peer->allowsForwarding()
++			&& (!_media || _media->allowsForward()));
++}
+@@ -8685,7 +8685,10 @@
+ void HistoryItem::armMediaDestroy(TimeId destroyAt) {
+ 	Expects(destroyAt > 0);
+ 
+ 	const auto selfdestruct = Get<HistoryServiceSelfDestruct>();
+ 	if (!selfdestruct) {
+ 		return;
+ 	}
++	if (isStarkgramReusableTtlMedia()) {
++		return;
++	}
+@@ -8717,6 +8717,10 @@
+ void HistoryItem::applyMediaContentsRead(TimeId readDate) {
+ 	const auto media = _media.get();
+ 	const auto ttl = media ? TimeId(media->ttlSeconds()) : TimeId();
+ 	if (ttl <= 0) {
+ 		return;
+ 	}
++	if (isStarkgramReusableTtlMedia()) {
++		clearMediaAsExpired();
++		return;
++	}
+diff --git a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
+@@ -1130,7 +1130,29 @@
+-void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+-	if (!item->media()
+-		|| item->media()->ttlSeconds() <= 0
+-		|| item->out()
+-		|| !item->hasUnreadMediaFlag()) {
+-		return;
+-	}
++void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
++	if (item->isStarkgramReusableTtlMedia()) {
++		// Dedicated Burn appears only after the media was viewed and
++		// deletes locally only (cache, saved history, local message).
++		if (!item->isStarkgramTtlMediaViewed()) {
++			return;
++		}
++		const auto history = item->history();
++		const auto itemId = item->fullId();
++		menu->addAction(Starkgram::Tr(u"burn_ttl_media"_q), [=] {
++			if (QMessageBox::question(
++					nullptr,
++					u"Starkgram"_q,
++					Starkgram::Tr(u"burn_ttl_confirm"_q))
++					!= QMessageBox::Yes) {
++				return;
++			}
++			if (const auto item = history->owner().message(itemId)) {
++				item->burnStarkgramTtlMediaLocally();
++			}
++		}, &st::starkgramMenuIconTTLAny);
++		return;
++	}
++	if (!item->media()
++		|| item->media()->ttlSeconds() <= 0
++		|| item->out()
++		|| !item->hasUnreadMediaFlag()) {
++		return;
++	}
+diff --git a/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp b/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp
+--- a/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp
++++ b/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp
+@@ -145,1 +145,4 @@
+ #include "starkgram/features/streamer_mode/streamer_mode.h"
++#include "starkgram/starkgram.h"
++
++#include <QMessageBox>
+@@ -1385,2 +1385,6 @@
+ 				: tr::lng_ttl_photo_tooltip_in)(tr::rich);
++		if (_message->isStarkgramReusableTtlMedia()) {
++			text = rpl::single(TextWithEntities{
++				Starkgram::Tr(u"reusable_ttl_note"_q) });
++		}
+ 		_ttlTooltip = std::make_unique<Ui::ImportantTooltip>(
+@@ -2560,7 +2560,30 @@
+ 	if (canDelete) {
+ 		addAction(
+ 			tr::lng_mediaview_delete(tr::now),
+ 			[=] { deleteMedia(); },
+ 			&st::mediaMenuIconDelete);
+ 	}
++	if (_message && _message->isStarkgramTtlMediaViewed()) {
++		const auto burnItemId = _message->fullId();
++		const auto burnSession = _session;
++		addAction(
++			Starkgram::Tr(u"burn_ttl_media"_q),
++			[=] {
++				if (QMessageBox::question(
++						nullptr,
++						u"Starkgram"_q,
++						Starkgram::Tr(u"burn_ttl_confirm"_q))
++						!= QMessageBox::Yes) {
++					return;
++				}
++				close();
++				if (burnSession) {
++					if (const auto item
++							= burnSession->data().message(burnItemId)) {
++						item->burnStarkgramTtlMediaLocally();
++					}
++				}
++			},
++			&st::mediaMenuIconDelete);
++	}
+ 	if (!hasCopyMediaRestriction(true)) {
+diff --git a/Telegram/SourceFiles/media/view/media_view_overlay_protection.cpp b/Telegram/SourceFiles/media/view/media_view_overlay_protection.cpp
+--- a/Telegram/SourceFiles/media/view/media_view_overlay_protection.cpp
++++ b/Telegram/SourceFiles/media/view/media_view_overlay_protection.cpp
+@@ -20,4 +20,7 @@
+ 	if (const auto story = _stories ? _stories->story() : nullptr) {
+ 		return story->forbidsForward();
+ 	}
++	if (_message && _message->isStarkgramReusableTtlMedia()) {
++		return false;
++	}
+ 	return (_history && !_history->peer->allowsForwarding())
+diff --git a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+--- a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+@@ -7537,4 +7537,7 @@
+ CopyRestrictionType CopyMediaRestrictionTypeFor(
+ 		not_null<PeerData*> peer,
+ 		not_null<HistoryItem*> item) {
++	if (item->isStarkgramReusableTtlMedia()) {
++		return CopyRestrictionType::None;
++	}
+ 	if (const auto all = CopyRestrictionTypeFor(peer, item)
+diff --git a/Telegram/SourceFiles/history/history_inner_widget.cpp b/Telegram/SourceFiles/history/history_inner_widget.cpp
+--- a/Telegram/SourceFiles/history/history_inner_widget.cpp
++++ b/Telegram/SourceFiles/history/history_inner_widget.cpp
+@@ -4093,4 +4093,5 @@
+-bool HistoryInner::hasCopyMediaRestriction(
+-		not_null<HistoryItem*> item) const {
+-	return hasCopyRestriction(item) || item->forbidsSaving();
+-}
++bool HistoryInner::hasCopyMediaRestriction(
++		not_null<HistoryItem*> item) const {
++	return !item->isStarkgramReusableTtlMedia()
++		&& (hasCopyRestriction(item) || item->forbidsSaving());
++}
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+@@ -25,1 +25,4 @@
+ #include "styles/style_starkgram_styles.h"
++#include <QtGui/QBrush>
++#include <QtGui/QColor>
++#include <QtGui/QLinearGradient>
+@@ -110,4 +110,25 @@
+ 		},
+ 	});
++	starkgram.addSettingToggle({
++		.id = u"starkgram/reusableTtlMedia"_q,
++		.title = rpl::single(Starkgram::Tr(u"reusable_ttl_media"_q)),
++		.getter = &StarkgramSettings::reusableTtlMedia,
++		.setter = &StarkgramSettings::setReusableTtlMedia,
++		.icon = {
++			.icon = &st::menuIconTTL,
++			.backgroundBrush = [] {
++				auto gradient = QLinearGradient(0, 0, 0, 28);
++				gradient.setColorAt(0., QColor(0xC1, 0x27, 0x2D));
++				gradient.setColorAt(1., QColor(0xE8, 0xB3, 0x3C));
++				return QBrush(gradient);
++			}(),
++		},
++		.keywords = { u"starkgram"_q, u"ttl"_q, u"view-once"_q,
++			u"burn"_q, u"foto"_q, u"video"_q },
++	});
++	builder.addSkip();
++	builder.addDividerText(
++		rpl::single(Starkgram::Tr(u"reusable_ttl_media_desc"_q)));
++	builder.addSkip();
+ 	starkgram.addSettingToggle({
+ 		.id = u"starkgram/translatorEnabled"_q,

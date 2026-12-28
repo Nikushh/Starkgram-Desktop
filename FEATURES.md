@@ -123,6 +123,22 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       collapsible; sezioni ordinate; pagina Font con import per
       primo, anteprima e reset, preset dopo; 77 nuove chiavi it/en/ru.
       Non compilata/provata su Windows/Linux.
+- [~] Patch 0012: foto/video in arrivo a tempo o visualizzazione
+      singola riutilizzabili — riapribili più volte dopo la visione
+      e salvabili in file/galleria (bypass solo per questi media di
+      restrizioni salvataggio/download/screenshot nel viewer);
+      dopo la visione, **Burn — elimina definitivamente** nel menu
+      del viewer e nel menu contestuale, con conferma: rimuove solo
+      cache locale, cronologia salvata Starkgram (eliminati/modifiche)
+      e messaggio locale, con tombstone locale (max 2000) così non
+      ricompare dopo riavvio; nessuna cancellazione server/altra
+      persona, copie già salvate restano. Toggle impostazioni
+      red/gold it/en/ru (default on). Esclusi: media a pagamento
+      (mai sbloccati), vocali/video rotondi, in uscita; chat segrete
+      su Desktop non esistono (nulla da sbloccare). Apertura segna
+      comunque letto lato server (salvo Ghost Mode); cancellazione
+      server/auto-delete chat può comunque rimuovere il messaggio.
+      Non compilata/provata su Windows/Linux.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa

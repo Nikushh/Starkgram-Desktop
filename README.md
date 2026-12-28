@@ -19,7 +19,7 @@
 </p>
 
 > ⚠️ **Honest status:** Starkgram Desktop is work in progress. The features
-> below are implemented in code (patches `0001`–`0011` on a pinned GPL
+> below are implemented in code (patches `0001`–`0012` on a pinned GPL
 > base), but **no build has been tested on real Windows/Linux yet**.
 > Published ≠ compiled ≠ tested. First public builds will land in
 > [Releases](https://github.com/Nikushh/Starkgram-Desktop/releases).
@@ -40,6 +40,14 @@
   in-app as VP9 512×512 + Opus `.webm` with the Starkgram marker.
 - 🔁 **Repeat-send up to 999** — send the same message many times,
   with confirmation over 50, progress and a stop button.
+- 🔥 **Reusable view-once/timed photos & videos** — incoming timed or
+  view-once photos/videos can be reopened multiple times and saved to
+  files/gallery; after viewing, **Burn — delete permanently** (viewer
+  and message menu, with confirmation) removes only the local cache,
+  Starkgram saved history and the local message — never the server
+  copy or the other person's. Paid media is excluded and never
+  unlocked; secret chats do not exist on Desktop, so there is nothing
+  to unlock there.
 - 🎨 **Whole-message format toolbar** — bold, italic, underline,
   strikethrough, spoiler, mono, quote, code and fonts, applied to the
   entire message in one tap.
@@ -75,6 +83,7 @@
 | Saved history by chat, manual delete | 🧪 | 🧪 | 🧪 |
 | Audio animated stickers (3s) + albums | 🧪 | 🧪 | 🧪 |
 | Repeat-send up to 999 | 🧪 | 🧪 | 🧪 |
+| Reusable view-once/timed photo/video + Burn (local only) | — | 🧪 | 🧪 |
 | Whole-message format / font toolbar | 🧪 | 🧪 | 🧪 |
 | Starkgram profile badge | 🧪 | 🧪 | 🧪 |
 | Tap-only update check button | 🧪 | 🧪 | 🧪 |
