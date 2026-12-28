@@ -1,0 +1,2281 @@
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -245,2 +245,79 @@
+ 	{"audio_stickers_toggle","Sticker audio Starkgram (cuffie in chat)","Starkgram audio stickers (headphones in chat)","Аудио-стикеры Starkgram (наушники в чате)"},
++	{"cfg_preview","Anteprima","Preview","Предпросмотр"},
++	{"cfg_options","Opzioni","Options","Параметры"},
++	{"cfg_no_truncate_note","Tocca una riga per aprire la sua pagina: nessun valore cambia a rotazione e nessuna etichetta viene tagliata.","Tap a row to open its page: no value cycles on tap and no label is truncated.","Нажмите строку, чтобы открыть её страницу: значения не меняются по кругу, подписи не обрезаются."},
++	{"reactions_title","Reazioni nascoste","Hidden reactions","Скрытые реакции"},
++	{"reactions_channels","Nascondi reazioni nei canali","Hide reactions in channels","Скрывать реакции в каналах"},
++	{"reactions_groups","Nascondi reazioni nei gruppi","Hide reactions in groups","Скрывать реакции в группах"},
++	{"reactions_private","Nascondi reazioni nelle chat private","Hide reactions in private chats","Скрывать реакции в личных чатах"},
++	{"context_menu_title","Elementi menu contestuale","Context menu elements","Элементы контекстного меню"},
++	{"ctx_reactions","Pannello reazioni","Reactions panel","Панель реакций"},
++	{"ctx_views","Pannello visualizzazioni","Views panel","Панель просмотров"},
++	{"ctx_hide_message","Nascondi messaggio","Hide message","Скрыть сообщение"},
++	{"ctx_user_messages","Messaggi dell'utente","User messages","Сообщения пользователя"},
++	{"ctx_details","Dettagli messaggio","Message details","Детали сообщения"},
++	{"ctx_repeat","Ripeti messaggio","Repeat message","Повторить сообщение"},
++	{"ctx_add_filter","Aggiungi filtro regex","Add regex filter","Добавить regex-фильтр"},
++	{"vis_hidden","Nascosto","Hidden","Скрыто"},
++	{"vis_shown","Mostrato","Shown","Показано"},
++	{"vis_extended","Mostrato con tasto modificatore (SHIFT)","Shown with modifier key (SHIFT)","Показано с клавишей-модификатором (SHIFT)"},
++	{"message_field_title","Elementi campo messaggio","Message field elements","Элементы поля ввода"},
++	{"mf_attach","Pulsante allega","Attach button","Кнопка вложения"},
++	{"mf_commands","Pulsante comandi bot","Bot commands button","Кнопка команд бота"},
++	{"mf_ttl","Pulsante autoeliminazione","Auto-delete button","Кнопка автоудаления"},
++	{"mf_emoji","Pulsante emoji","Emoji button","Кнопка эмодзи"},
++	{"mf_voice","Pulsante microfono","Microphone button","Кнопка микрофона"},
++	{"mf_gift","Pulsante regalo","Gift button","Кнопка подарка"},
++	{"mf_ai","Pulsante editor AI","AI editor button","Кнопка AI-редактора"},
++	{"mf_attach_popup","Popup allega al passaggio","Attach popup on hover","Всплывающее вложение при наведении"},
++	{"mf_emoji_popup","Popup emoji al passaggio","Emoji popup on hover","Всплывающие эмодзи при наведении"},
++	{"drawer_title","Elementi menu laterale","Drawer elements","Элементы бокового меню"},
++	{"dr_profile","Il mio profilo","My profile","Мой профиль"},
++	{"dr_bots","Bot","Bots","Боты"},
++	{"dr_new_group","Nuovo gruppo","New group","Новая группа"},
++	{"dr_new_channel","Nuovo canale","New channel","Новый канал"},
++	{"dr_contacts","Contatti","Contacts","Контакты"},
++	{"dr_calls","Chiamate","Calls","Звонки"},
++	{"dr_saved","Messaggi salvati","Saved messages","Избранное"},
++	{"dr_lread","Interruttore leggi messaggi (L)","Read messages toggle (L)","Переключатель прочтения (L)"},
++	{"dr_sread","Interruttore leggi storie (S)","Read stories toggle (S)","Переключатель историй (S)"},
++	{"dr_money","Portafoglio","Wallet","Кошелёк"},
++	{"dr_night","Modalità notte","Night mode","Ночной режим"},
++	{"dr_ghost","Interruttore Ghost Mode","Ghost Mode toggle","Переключатель Ghost Mode"},
++	{"dr_streamer","Interruttore modalità streamer","Streamer mode toggle","Переключатель режима стримера"},
++	{"save_categories","Categorie salvataggio eliminati/modificati","Deleted/edited saving categories","Категории сохранения удалённых/изменённых"},
++	{"save_private","Chat private","Private chats","Личные чаты"},
++	{"save_bots","Bot","Bots","Боты"},
++	{"save_groups","Gruppi","Groups","Группы"},
++	{"save_supergroups","Supergruppi","Supergroups","Супергруппы"},
++	{"save_channels","Canali","Channels","Каналы"},
++	{"save_blocked","Utenti bloccati","Blocked users","Заблокированные пользователи"},
++	{"save_own","Propri messaggi","Own messages","Собственные сообщения"},
++	{"similar_title","Canali simili","Similar channels","Похожие каналы"},
++	{"similar_collapse","Comprimi canali simili","Collapse similar channels","Сворачивать похожие каналы"},
++	{"similar_hide_tab","Nascondi scheda canali simili","Hide similar channels tab","Скрывать вкладку похожих каналов"},
++	{"confirmations_title","Conferme di invio","Send confirmations","Подтверждения отправки"},
++	{"conf_sticker","Conferma sticker","Sticker confirmation","Подтверждение стикера"},
++	{"conf_gif","Conferma GIF","GIF confirmation","Подтверждение GIF"},
++	{"conf_voice","Conferma messaggi vocali","Voice message confirmation","Подтверждение голосовых"},
++	{"conf_round","Conferma videomessaggi","Video message confirmation","Подтверждение видеосообщений"},
++	{"webview_title","Finestra webview più grande","Bigger webview window","Большее окно webview"},
++	{"webview_height","Aumenta altezza webview","Increase webview height","Увеличить высоту webview"},
++	{"webview_width","Aumenta larghezza webview","Increase webview width","Увеличить ширину webview"},
++	{"message_size_title","Dimensione messaggi","Message size","Размер сообщений"},
++	{"bubble_radius","Raggio bolle messaggi","Message bubble radius","Радиус пузырей сообщений"},
++	{"wide_multiplier","Moltiplicatore larghezza messaggi","Wide messages multiplier","Множитель ширины сообщений"},
++	{"restart_note","Alcune modifiche richiedono il riavvio di Starkgram.","Some changes require restarting Starkgram.","Некоторые изменения требуют перезапуска Starkgram."},
++	{"channel_bottom_title","Pulsante inferiore canale","Channel bottom button","Нижняя кнопка канала"},
++	{"cb_hidden","Nascosto","Hidden","Скрыта"},
++	{"cb_mute","Silenzia / riattiva","Mute / unmute","Без звука / со звуком"},
++	{"cb_discuss","Discussione (con alternativa)","Discussion (with fallback)","Обсуждение (с запасным вариантом)"},
++	{"cb_news","Aggiungi a notizie","Add to news","Добавить в новости"},
++	{"peer_id_title","Mostra ID peer","Show peer ID","Показывать ID пира"},
++	{"peer_id_hidden","Nascosto","Hidden","Скрыт"},
++	{"silent_title","Invia senza suono predefinito","Send without sound by default","Отправлять без звука по умолчанию"},
++	{"silent_never","Mai","Never","Никогда"},
++	{"silent_ghost","Solo in Ghost Mode","Only in Ghost Mode","Только в Ghost Mode"},
++	{"silent_always","Sempre","Always","Всегда"},
++	{"font_preview_text","Starkgram — anteprima font 1234567890","Starkgram — font preview 1234567890","Starkgram — предпросмотр шрифта 1234567890"},
+ };
+@@ -900,2 +900,22 @@
+ 	AddExclusions(layout, &dialog, false, preview);
++	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(reset->fontMetrics().horizontalAdvance(
++		reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog,
++		[&dialog] {
++			auto &st = StarkgramSettings::getInstance();
++			st.setDeletedMark(QString::fromUtf8("🧹"));
++			st.setStarkDeletedOpacity(70);
++			st.setStarkDeletedOutlineWidth(2);
++			st.setStarkDeletedStrikethrough(true);
++			st.setDeletedTintEnabled(false);
++			st.setDeletedTintColor(u"#C1272D"_q);
++			st.setDeletedBorderEnabled(true);
++			st.setDeletedBorderColor(u"#E8B33C"_q);
++			st.setDeletedExcludePrivate(false);
++			st.setDeletedExcludeChannels(false);
++			st.setDeletedExcludeBots(false);
++			dialog.accept();
++		});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+@@ -900,2 +900,16 @@
+ 	AddExclusions(layout, &dialog, true, preview);
++	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(reset->fontMetrics().horizontalAdvance(
++		reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog,
++		[&dialog] {
++			auto &st = StarkgramSettings::getInstance();
++			st.setEditedOldFade(55);
++			st.setStarkEditedPreviousStrikethrough(true);
++			st.setEditedExcludePrivate(false);
++			st.setEditedExcludeChannels(false);
++			st.setEditedExcludeBots(false);
++			dialog.accept();
++		});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+@@ -1100,4 +1100,16 @@
+ 		dialog.accept();
+ 	});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
++	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(reset->fontMetrics().horizontalAdvance(
++		reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog, [&dialog] {
++		auto &st = StarkgramSettings::getInstance();
++		st.setGlassStyle(0);
++		st.setGlassTransparency(35);
++		st.setGlassColorAmount(35);
++		st.setChatBackgroundEnabled(false);
++		dialog.accept();
++	});
+ 	layout->addWidget(buttons);
+@@ -1150,67 +1150,104 @@
+-void ShowFontConfig(QWidget *parent) {
+-	auto &s = StarkgramSettings::getInstance();
+-	QDialog dialog(parent);
+-	StyleStarkDialog(dialog);
+-	dialog.setWindowTitle(Tr(u"font_title"_q));
+-	dialog.resize(440, 560);
+-	auto *layout = new QVBoxLayout(&dialog);
+-	layout->addWidget(new QLabel(Tr(u"font_presets"_q), &dialog));
+-	auto *list = new QListWidget(&dialog);
+-	const auto presets = QStringList{
+-		QString(), u"Helvetica Neue"_q, u"Avenir Next"_q, u"Georgia"_q,
+-		u"Times New Roman"_q, u"Trebuchet MS"_q, u"Verdana"_q,
+-		u"Courier New"_q, u"Menlo"_q, u"Palatino"_q, u"Arial"_q,
+-		u"Roboto"_q, u"Open Sans"_q,
+-	};
+-	for (const auto &preset : presets) {
+-		list->addItem(preset.isEmpty() ? Tr(u"font_system"_q) : preset);
+-	}
+-	layout->addWidget(list);
+-	QObject::connect(list, &QListWidget::itemClicked, &dialog,
+-		[&dialog, list, presets](QListWidgetItem *item) {
+-			auto &st = StarkgramSettings::getInstance();
+-			st.setAppFontFamily(presets[list->row(item)]);
+-			st.setAppFontPath(QString());
+-			QMessageBox::information(&dialog, u"Starkgram"_q,
+-				Tr(u"font_restart_note"_q));
+-			dialog.accept();
+-		});
+-	if (!s.appFontFamily().isEmpty()) {
+-		layout->addWidget(new QLabel(
+-			Tr(u"font_current"_q) + u": "_q + s.appFontFamily(), &dialog));
+-	}
+-	auto *import = new QPushButton(Tr(u"import_font"_q), &dialog);
+-	layout->addWidget(import);
+-	QObject::connect(import, &QPushButton::clicked, &dialog,
+-		[&dialog] {
+-			const auto path = QFileDialog::getOpenFileName(&dialog,
+-				Tr(u"import_font"_q), QString(),
+-				u"Fonts (*.ttf *.otf)"_q);
+-			if (path.isEmpty()) return;
+-			const auto id = QFontDatabase::addApplicationFont(path);
+-			const auto families = (id >= 0)
+-				? QFontDatabase::applicationFontFamilies(id)
+-				: QStringList();
+-			if (families.isEmpty()) {
+-				QMessageBox::warning(&dialog, u"Starkgram"_q,
+-					Tr(u"font_invalid"_q));
+-				return;
+-			}
+-			const auto dir = DataDir() + u"/fonts"_q;
+-			QDir().mkpath(dir);
+-			const auto target = dir + u"/"_q + QFileInfo(path).fileName();
+-			QFile::copy(path, target);
+-			auto &st = StarkgramSettings::getInstance();
+-			st.setAppFontFamily(families.first());
+-			st.setAppFontPath(QFile::exists(target) ? target : path);
+-			QMessageBox::information(&dialog, u"Starkgram"_q,
+-				Tr(u"font_restart_note"_q));
+-			dialog.accept();
+-		});
+-	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+-	layout->addWidget(buttons);
+-	QObject::connect(buttons, &QDialogButtonBox::rejected,
+-		&dialog, &QDialog::reject);
+-	dialog.exec();
+-}
+-
++void ShowFontConfig(QWidget *parent) {
++	// Font import page first: preview + import + reset on top,
++	// presets below. Labels wrap, never truncated.
++	auto &s = StarkgramSettings::getInstance();
++	QDialog dialog(parent ? parent->window() : nullptr);
++	StyleStarkDialog(dialog);
++	dialog.setWindowTitle(Tr(u"font_title"_q));
++	dialog.setModal(true);
++	dialog.resize(520, 640);
++	dialog.setMinimumWidth(460);
++	auto *layout = new QVBoxLayout(&dialog);
++	auto *preview = new QLabel(Tr(u"font_preview_text"_q), &dialog);
++	preview->setWordWrap(true);
++	preview->setStyleSheet(
++		u"border:1px solid #E8B33C;border-radius:10px;padding:12px;"
++		"background:#241418;color:#FFF3D6;font-size:18px;"_q);
++	if (!s.appFontFamily().isEmpty()) {
++		auto font = preview->font();
++		font.setFamily(s.appFontFamily());
++		preview->setFont(font);
++	}
++	layout->addWidget(preview);
++	auto *current = new QLabel(
++		Tr(u"font_current"_q) + u": "_q
++			+ (s.appFontFamily().isEmpty()
++				? Tr(u"font_system"_q) : s.appFontFamily()), &dialog);
++	current->setWordWrap(true);
++	layout->addWidget(current);
++	auto *import = new QPushButton(Tr(u"import_font"_q), &dialog);
++	import->setMinimumHeight(44);
++	import->setMinimumWidth(
++		import->fontMetrics().horizontalAdvance(import->text()) + 32);
++	layout->addWidget(import);
++	QObject::connect(import, &QPushButton::clicked, &dialog, [&dialog] {
++		const auto path = QFileDialog::getOpenFileName(&dialog,
++			Tr(u"import_font"_q), QString(),
++			u"Fonts (*.ttf *.otf)"_q);
++		if (path.isEmpty()) return;
++		const auto id = QFontDatabase::addApplicationFont(path);
++		const auto families = (id >= 0)
++			? QFontDatabase::applicationFontFamilies(id)
++			: QStringList();
++		if (families.isEmpty()) {
++			QMessageBox::warning(&dialog, u"Starkgram"_q,
++				Tr(u"font_invalid"_q));
++			return;
++		}
++		const auto dir = DataDir() + u"/fonts"_q;
++		QDir().mkpath(dir);
++		const auto target = dir + u"/"_q + QFileInfo(path).fileName();
++		QFile::copy(path, target);
++		auto &st = StarkgramSettings::getInstance();
++		st.setAppFontFamily(families.first());
++		st.setAppFontPath(QFile::exists(target) ? target : path);
++		QMessageBox::information(&dialog, u"Starkgram"_q,
++			Tr(u"font_restart_note"_q));
++		dialog.accept();
++	});
++	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(
++		reset->fontMetrics().horizontalAdvance(reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog, [&dialog] {
++		auto &st = StarkgramSettings::getInstance();
++		st.setAppFontFamily(QString());
++		st.setAppFontPath(QString());
++		dialog.accept();
++	});
++	auto *presetsTitle = new QLabel(
++		u"<b>"_q + Tr(u"font_presets"_q) + u"</b>"_q, &dialog);
++	presetsTitle->setWordWrap(true);
++	layout->addWidget(presetsTitle);
++	auto *list = new QListWidget(&dialog);
++	const auto presets = QStringList{
++		QString(), u"Helvetica Neue"_q, u"Avenir Next"_q, u"Georgia"_q,
++		u"Times New Roman"_q, u"Trebuchet MS"_q, u"Verdana"_q,
++		u"Courier New"_q, u"Menlo"_q, u"Palatino"_q, u"Arial"_q,
++		u"Roboto"_q, u"Open Sans"_q,
++	};
++	for (const auto &preset : presets) {
++		list->addItem(preset.isEmpty() ? Tr(u"font_system"_q) : preset);
++	}
++	layout->addWidget(list);
++	QObject::connect(list, &QListWidget::itemClicked, &dialog,
++		[&dialog, list, presets](QListWidgetItem *item) {
++			auto &st = StarkgramSettings::getInstance();
++			st.setAppFontFamily(presets[list->row(item)]);
++			st.setAppFontPath(QString());
++			QMessageBox::information(&dialog, u"Starkgram"_q,
++				Tr(u"font_restart_note"_q));
++			dialog.accept();
++		});
++	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
++	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++		close->setText(Tr(u"close"_q));
++		close->setMinimumWidth(
++			close->fontMetrics().horizontalAdvance(close->text()) + 32);
++	}
++	layout->addWidget(buttons);
++	QObject::connect(buttons, &QDialogButtonBox::rejected,
++		&dialog, &QDialog::reject);
++	dialog.exec();
++}
++
+@@ -1250,6 +1250,14 @@
+ 		QObject::connect(button, &QPushButton::clicked, &dialog, [i] {
+ 			StarkgramSettings::getInstance().setBadgeVariant(i);
+ 		});
+ 	}
++	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(reset->fontMetrics().horizontalAdvance(
++		reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog, [&dialog] {
++		StarkgramSettings::getInstance().setBadgeVariant(0);
++		dialog.accept();
++	});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+ 	layout->addWidget(buttons);
+@@ -2100,7 +2100,486 @@
+ 	QObject::connect(buttons, &QDialogButtonBox::rejected,
+ 		&dialog, &QDialog::reject);
+ 	dialog.exec();
+ }
++
++// --- Patch 0011: dedicated ordered config pages ---
++// One engine for every complex function / former cycle-on-tap row:
++// preview section first, then ordered check/combo/slider/option rows
++// (full labels, word-wrap, never truncated or overlapped), then reset.
++// Simple toggles stay inline in the settings sections.
++namespace {
++
++struct CfgCheck {
++	QString label;
++	bool value = false;
++	bool fallback = false;
++	std::function<void(bool)> apply;
++};
++struct CfgCombo {
++	QString label;
++	QStringList options;
++	int value = 0;
++	int fallback = 0;
++	std::function<void(int)> apply;
++};
++struct CfgSlider {
++	QString label;
++	int minimum = 0;
++	int maximum = 100;
++	int value = 0;
++	int fallback = 0;
++	std::function<QString(int)> format;
++	std::function<void(int)> apply;
++};
++struct CfgOption {
++	QString label;
++	bool selected = false;
++	bool fallback = false;
++	std::function<void()> apply;
++};
++
++void ShowOrderedConfig(
++		QWidget *parent,
++		const QString &title,
++		const QString &preview,
++		const QVector<CfgCheck> &checks,
++		const QVector<CfgCombo> &combos,
++		const QVector<CfgSlider> &sliders,
++		const QVector<CfgOption> &options) {
++	QDialog dialog(parent ? parent->window() : nullptr);
++	StyleStarkDialog(dialog);
++	dialog.setWindowTitle(title);
++	dialog.setModal(true);
++	dialog.resize(540, 640);
++	dialog.setMinimumWidth(480);
++	auto *layout = new QVBoxLayout(&dialog);
++	const auto section = [&](const QString &text) {
++		auto *label = new QLabel(u"<b>"_q + text + u"</b>"_q, &dialog);
++		label->setWordWrap(true);
++		layout->addWidget(label);
++	};
++	section(Tr(u"cfg_preview"_q));
++	auto *previewLabel = new QLabel(preview, &dialog);
++	previewLabel->setWordWrap(true);
++	previewLabel->setStyleSheet(
++		u"border:1px solid #E8B33C;border-radius:10px;padding:10px;"
++		"background:#241418;color:#FFF3D6;"_q);
++	layout->addWidget(previewLabel);
++	section(Tr(u"cfg_options"_q));
++	auto *scroll = new QScrollArea(&dialog);
++	scroll->setWidgetResizable(true);
++	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
++	auto *inner = new QWidget(scroll);
++	auto *innerLayout = new QVBoxLayout(inner);
++	scroll->setWidget(inner);
++	layout->addWidget(scroll);
++	for (const auto &row : checks) {
++		auto *check = new QCheckBox(row.label, inner);
++		check->setChecked(row.value);
++		check->setStyleSheet(
++			u"QCheckBox{color:#FFF3D6;spacing:10px;}"
++			"QCheckBox::indicator{width:20px;height:20px;"
++			"border:2px solid #E8B33C;border-radius:10px;"
++			"background:#241418;}"
++			"QCheckBox::indicator:checked{background:#C1272D;}"_q);
++		innerLayout->addWidget(check);
++		const auto apply = row.apply;
++		QObject::connect(check, &QCheckBox::toggled, inner,
++			[apply](bool v) { if (apply) apply(v); });
++	}
++	for (const auto &row : combos) {
++		auto *label = new QLabel(row.label, inner);
++		label->setWordWrap(true);
++		innerLayout->addWidget(label);
++		auto *combo = new QComboBox(inner);
++		combo->addItems(row.options);
++		combo->setCurrentIndex(row.value);
++		combo->setMinimumWidth(320);
++		innerLayout->addWidget(combo);
++		const auto apply = row.apply;
++		QObject::connect(combo, &QComboBox::currentIndexChanged, inner,
++			[apply](int v) { if (apply) apply(v); });
++	}
++	for (const auto &row : sliders) {
++		auto *label = new QLabel(row.label, inner);
++		label->setWordWrap(true);
++		innerLayout->addWidget(label);
++		auto *value = new QLabel(
++			row.format ? row.format(row.value)
++				: QString::number(row.value), inner);
++		value->setWordWrap(true);
++		innerLayout->addWidget(value);
++		auto *slider = new QSlider(Qt::Horizontal, inner);
++		slider->setRange(row.minimum, row.maximum);
++		slider->setValue(row.value);
++		slider->setStyleSheet(
++			u"QSlider::groove:horizontal{height:6px;background:#4A2A20;"
++			"border-radius:3px;}"
++			"QSlider::sub-page:horizontal{background:#C1272D;"
++			"border-radius:3px;}"
++			"QSlider::handle:horizontal{width:18px;height:18px;"
++			"margin:-6px 0;border-radius:9px;background:#E8B33C;"
++			"border:2px solid #C1272D;}"_q);
++		innerLayout->addWidget(slider);
++		const auto apply = row.apply;
++		const auto format = row.format;
++		QObject::connect(slider, &QSlider::valueChanged, inner,
++			[apply, format, value](int v) {
++				value->setText(format ? format(v)
++					: QString::number(v));
++				if (apply) apply(v);
++			});
++	}
++	for (const auto &row : options) {
++		auto *button = new QPushButton(
++			(row.selected ? u"● "_q : u"○ "_q) + row.label, inner);
++		button->setMinimumHeight(40);
++		button->setStyleSheet(row.selected
++			? u"background:#C1272D;color:#FFF3D6;"
++				"border:2px solid #E8B33C;border-radius:10px;"
++				"padding:8px 12px;text-align:left;"_q
++			: u"background:#2A171B;color:#FFF3D6;"
++				"border:1px solid #E8B33C;border-radius:10px;"
++				"padding:8px 12px;text-align:left;"_q);
++		innerLayout->addWidget(button);
++		const auto apply = row.apply;
++		QObject::connect(button, &QPushButton::clicked, &dialog,
++			[&dialog, apply] {
++				if (apply) apply();
++				dialog.accept();
++			});
++	}
++	innerLayout->addStretch(1);
++	auto *note = new QLabel(Tr(u"cfg_no_truncate_note"_q), &dialog);
++	note->setWordWrap(true);
++	layout->addWidget(note);
++	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(
++		reset->fontMetrics().horizontalAdvance(reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog, [&] {
++		for (const auto &row : checks) {
++			if (row.apply) row.apply(row.fallback);
++		}
++		for (const auto &row : combos) {
++			if (row.apply) row.apply(row.fallback);
++		}
++		for (const auto &row : sliders) {
++			if (row.apply) row.apply(row.fallback);
++		}
++		for (const auto &row : options) {
++			if (row.fallback && row.apply) row.apply();
++		}
++		dialog.accept();
++	});
++	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
++	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++		close->setText(Tr(u"close"_q));
++		close->setMinimumWidth(
++			close->fontMetrics().horizontalAdvance(close->text()) + 32);
++	}
++	layout->addWidget(buttons);
++	QObject::connect(buttons, &QDialogButtonBox::rejected,
++		&dialog, &QDialog::reject);
++	dialog.exec();
++}
++
++[[nodiscard]] CfgCheck CheckRow(
++		const QString &labelKey, bool value, bool fallback,
++		std::function<void(bool)> apply) {
++	return { Tr(labelKey), value, fallback, std::move(apply) };
++}
++
++} // namespace
++
++void ShowReactionsConfig(QWidget *parent) {
++	auto &s = StarkgramSettings::getInstance();
++	ShowOrderedConfig(parent, Tr(u"reactions_title"_q),
++		Tr(u"reactions_title"_q) + u" · ❤️ 🔥 👍"_q,
++		{
++			CheckRow(u"reactions_channels"_q, !s.showChannelReactions(), false,
++				[](bool v) { StarkgramSettings::getInstance().setShowChannelReactions(!v); }),
++			CheckRow(u"reactions_groups"_q, !s.showGroupReactions(), false,
++				[](bool v) { StarkgramSettings::getInstance().setShowGroupReactions(!v); }),
++			CheckRow(u"reactions_private"_q, !s.showPrivateChatReactions(), false,
++				[](bool v) { StarkgramSettings::getInstance().setShowPrivateChatReactions(!v); }),
++		}, {}, {}, {});
++}
++
++void ShowContextMenuElementsConfig(QWidget *parent, bool filtersEnabled) {
++	auto &s = StarkgramSettings::getInstance();
++	const auto options = QStringList{
++		Tr(u"vis_hidden"_q), Tr(u"vis_shown"_q), Tr(u"vis_extended"_q) };
++	const auto combo = [&](const QString &key, ContextMenuVisibility value,
++			ContextMenuVisibility fallback,
++			void (StarkgramSettings::*setter)(ContextMenuVisibility)) {
++		return CfgCombo{ Tr(key), options, int(value), int(fallback),
++			[setter](int v) {
++				(StarkgramSettings::getInstance().*setter)(
++					ContextMenuVisibility(v));
++			} };
++	};
++	auto combos = QVector<CfgCombo>{
++		combo(u"ctx_reactions"_q, s.showReactionsPanelInContextMenu(),
++			ContextMenuVisibility::Visible,
++			&StarkgramSettings::setShowReactionsPanelInContextMenu),
++		combo(u"ctx_views"_q, s.showViewsPanelInContextMenu(),
++			ContextMenuVisibility::Visible,
++			&StarkgramSettings::setShowViewsPanelInContextMenu),
++		combo(u"ctx_hide_message"_q, s.showHideMessageInContextMenu(),
++			ContextMenuVisibility::Hidden,
++			&StarkgramSettings::setShowHideMessageInContextMenu),
++		combo(u"ctx_user_messages"_q, s.showUserMessagesInContextMenu(),
++			ContextMenuVisibility::VisibleWithModifier,
++			&StarkgramSettings::setShowUserMessagesInContextMenu),
++		combo(u"ctx_details"_q, s.showMessageDetailsInContextMenu(),
++			ContextMenuVisibility::VisibleWithModifier,
++			&StarkgramSettings::setShowMessageDetailsInContextMenu),
++		combo(u"ctx_repeat"_q, s.showRepeatMessageInContextMenu(),
++			ContextMenuVisibility::Hidden,
++			&StarkgramSettings::setShowRepeatMessageInContextMenu),
++	};
++	if (filtersEnabled) {
++		combos.push_back(combo(u"ctx_add_filter"_q,
++			s.showAddFilterInContextMenu(), ContextMenuVisibility::Visible,
++			&StarkgramSettings::setShowAddFilterInContextMenu));
++	}
++	ShowOrderedConfig(parent, Tr(u"context_menu_title"_q),
++		Tr(u"context_menu_title"_q), {}, combos, {}, {});
++}
++
++void ShowMessageFieldConfig(QWidget *parent) {
++	auto &s = StarkgramSettings::getInstance();
++	ShowOrderedConfig(parent, Tr(u"message_field_title"_q),
++		u"📎  /  ⏱  😀  🎤  🎁"_q,
++		{
++			CheckRow(u"mf_attach"_q, s.showAttachButtonInMessageField(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowAttachButtonInMessageField(v); }),
++			CheckRow(u"mf_commands"_q, s.showCommandsButtonInMessageField(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowCommandsButtonInMessageField(v); }),
++			CheckRow(u"mf_ttl"_q, s.showAutoDeleteButtonInMessageField(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowAutoDeleteButtonInMessageField(v); }),
++			CheckRow(u"mf_emoji"_q, s.showEmojiButtonInMessageField(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowEmojiButtonInMessageField(v); }),
++			CheckRow(u"mf_voice"_q, s.showMicrophoneButtonInMessageField(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowMicrophoneButtonInMessageField(v); }),
++			CheckRow(u"mf_gift"_q, s.showGiftButtonInMessageField(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowGiftButtonInMessageField(v); }),
++			CheckRow(u"mf_ai"_q, s.showAiEditorButtonInMessageField(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowAiEditorButtonInMessageField(v); }),
++			CheckRow(u"mf_attach_popup"_q, s.showAttachPopup(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowAttachPopup(v); }),
++			CheckRow(u"mf_emoji_popup"_q, s.showEmojiPopup(), true,
++				[](bool v) { StarkgramSettings::getInstance().setShowEmojiPopup(v); }),
++		}, {}, {}, {});
++}
++
++void ShowDrawerElementsConfig(
++		QWidget *parent, bool hasBots, bool walletAvailable) {
++	auto &s = StarkgramSettings::getInstance();
++	auto checks = QVector<CfgCheck>{
++		CheckRow(u"dr_profile"_q, s.showMyProfileInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowMyProfileInDrawer(v); }),
++	};
++	if (hasBots) {
++		checks.push_back(CheckRow(u"dr_bots"_q, s.showBotsInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowBotsInDrawer(v); }));
++	}
++	checks += QVector<CfgCheck>{
++		CheckRow(u"dr_new_group"_q, s.showNewGroupInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowNewGroupInDrawer(v); }),
++		CheckRow(u"dr_new_channel"_q, s.showNewChannelInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowNewChannelInDrawer(v); }),
++		CheckRow(u"dr_contacts"_q, s.showContactsInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowContactsInDrawer(v); }),
++		CheckRow(u"dr_calls"_q, s.showCallsInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowCallsInDrawer(v); }),
++		CheckRow(u"dr_saved"_q, s.showSavedMessagesInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowSavedMessagesInDrawer(v); }),
++		CheckRow(u"dr_lread"_q, s.showLReadToggleInDrawer(), false,
++			[](bool v) { StarkgramSettings::getInstance().setShowLReadToggleInDrawer(v); }),
++		CheckRow(u"dr_sread"_q, s.showSReadToggleInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowSReadToggleInDrawer(v); }),
++	};
++	if (walletAvailable) {
++		checks.push_back(CheckRow(u"dr_money"_q, s.showMoneyInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowMoneyInDrawer(v); }));
++	}
++	checks += QVector<CfgCheck>{
++		CheckRow(u"dr_night"_q, s.showNightModeToggleInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowNightModeToggleInDrawer(v); }),
++		CheckRow(u"dr_ghost"_q, s.showGhostToggleInDrawer(), true,
++			[](bool v) { StarkgramSettings::getInstance().setShowGhostToggleInDrawer(v); }),
++		CheckRow(u"dr_streamer"_q, s.showStreamerToggleInDrawer(), false,
++			[](bool v) { StarkgramSettings::getInstance().setShowStreamerToggleInDrawer(v); }),
++	};
++	ShowOrderedConfig(parent, Tr(u"drawer_title"_q),
++		Tr(u"drawer_title"_q), checks, {}, {}, {});
++}
++
++void ShowSaveCategoriesConfig(QWidget *parent) {
++	auto &s = StarkgramSettings::getInstance();
++	ShowOrderedConfig(parent, Tr(u"save_categories"_q),
++		Tr(u"save_categories"_q),
++		{
++			CheckRow(u"save_private"_q, s.savePrivateChats(), true,
++				[](bool v) { StarkgramSettings::getInstance().setSavePrivateChats(v); }),
++			CheckRow(u"save_bots"_q, s.saveForBots(), false,
++				[](bool v) { StarkgramSettings::getInstance().setSaveForBots(v); }),
++			CheckRow(u"save_groups"_q, s.saveGroups(), true,
++				[](bool v) { StarkgramSettings::getInstance().setSaveGroups(v); }),
++			CheckRow(u"save_supergroups"_q, s.saveSupergroups(), true,
++				[](bool v) { StarkgramSettings::getInstance().setSaveSupergroups(v); }),
++			CheckRow(u"save_channels"_q, s.saveChannels(), true,
++				[](bool v) { StarkgramSettings::getInstance().setSaveChannels(v); }),
++			CheckRow(u"save_blocked"_q, s.saveBlockedUsers(), true,
++				[](bool v) { StarkgramSettings::getInstance().setSaveBlockedUsers(v); }),
++			CheckRow(u"save_own"_q, s.saveOwnMessages(), false,
++				[](bool v) { StarkgramSettings::getInstance().setSaveOwnMessages(v); }),
++		}, {}, {}, {});
++}
++
++void ShowSimilarChannelsConfig(QWidget *parent) {
++	auto &s = StarkgramSettings::getInstance();
++	ShowOrderedConfig(parent, Tr(u"similar_title"_q), Tr(u"similar_title"_q),
++		{
++			CheckRow(u"similar_collapse"_q, s.collapseSimilarChannels(), true,
++				[](bool v) { StarkgramSettings::getInstance().setCollapseSimilarChannels(v); }),
++			CheckRow(u"similar_hide_tab"_q, s.hideSimilarChannels(), false,
++				[](bool v) { StarkgramSettings::getInstance().setHideSimilarChannels(v); }),
++		}, {}, {}, {});
++}
++
++void ShowConfirmationsConfig(QWidget *parent) {
++	auto &s = StarkgramSettings::getInstance();
++	ShowOrderedConfig(parent, Tr(u"confirmations_title"_q),
++		Tr(u"confirmations_title"_q),
++		{
++			CheckRow(u"conf_sticker"_q, s.stickerConfirmation(), false,
++				[](bool v) { StarkgramSettings::getInstance().setStickerConfirmation(v); }),
++			CheckRow(u"conf_gif"_q, s.gifConfirmation(), false,
++				[](bool v) { StarkgramSettings::getInstance().setGifConfirmation(v); }),
++			CheckRow(u"conf_voice"_q, s.voiceConfirmation(), false,
++				[](bool v) { StarkgramSettings::getInstance().setVoiceConfirmation(v); }),
++			CheckRow(u"conf_round"_q, s.roundConfirmation(), false,
++				[](bool v) { StarkgramSettings::getInstance().setRoundConfirmation(v); }),
++		}, {}, {}, {});
++}
++
++void ShowWebviewWindowConfig(QWidget *parent) {
++	auto &s = StarkgramSettings::getInstance();
++	ShowOrderedConfig(parent, Tr(u"webview_title"_q), Tr(u"webview_title"_q),
++		{
++			CheckRow(u"webview_height"_q, s.increaseWebviewHeight(), false,
++				[](bool v) { StarkgramSettings::getInstance().setIncreaseWebviewHeight(v); }),
++			CheckRow(u"webview_width"_q, s.increaseWebviewWidth(), false,
++				[](bool v) { StarkgramSettings::getInstance().setIncreaseWebviewWidth(v); }),
++		}, {}, {}, {});
++}
++
++void ShowMessageSizeConfig(QWidget *parent) {
++	auto &s = StarkgramSettings::getInstance();
++	ShowOrderedConfig(parent, Tr(u"message_size_title"_q),
++		Tr(u"preview_hello"_q) + u"\n"_q + Tr(u"restart_note"_q),
++		{}, {},
++		{
++			{ Tr(u"bubble_radius"_q), 0, 16, s.messageBubbleRadius(), 16,
++				[](int v) { return QString::number(v); },
++				[](int v) { StarkgramSettings::getInstance().setMessageBubbleRadius(v); } },
++			{ Tr(u"wide_multiplier"_q), 0, 60,
++				int((s.wideMultiplier() - 1.0) / 0.05 + 0.5), 0,
++				[](int v) { return QString::number(1.0 + v * 0.05, 'f', 2); },
++				[](int v) { StarkgramSettings::getInstance().setWideMultiplier(1.0 + v * 0.05); } },
++		}, {});
++}
++
++void ShowChannelBottomButtonConfig(QWidget *parent) {
++	const auto current = StarkgramSettings::getInstance().channelBottomButton();
++	const auto option = [&](const QString &key, ChannelBottomButton value) {
++		return CfgOption{ Tr(key), current == value,
++			value == ChannelBottomButton::DiscussWithFallback,
++			[value] { StarkgramSettings::getInstance().setChannelBottomButton(value); } };
++	};
++	ShowOrderedConfig(parent, Tr(u"channel_bottom_title"_q),
++		Tr(u"channel_bottom_title"_q), {}, {}, {},
++		{
++			option(u"cb_discuss"_q, ChannelBottomButton::DiscussWithFallback),
++			option(u"cb_mute"_q, ChannelBottomButton::MuteUnmute),
++			option(u"cb_news"_q, ChannelBottomButton::AddToNews),
++			option(u"cb_hidden"_q, ChannelBottomButton::Hidden),
++		});
++}
++
++void ShowTranslationServiceConfig(QWidget *parent) {
++	const auto current = StarkgramSettings::getInstance().translationProvider();
++	const auto option = [&](const QString &name, TranslationProvider value) {
++		return CfgOption{ name, current == value,
++			value == TranslationProvider::Telegram,
++			[value] { StarkgramSettings::getInstance().setTranslationProvider(value); } };
++	};
++	ShowOrderedConfig(parent, Tr(u"translation_service"_q),
++		Tr(u"translation_service"_q), {}, {}, {},
++		{
++			option(u"Telegram"_q, TranslationProvider::Telegram),
++			option(u"Google"_q, TranslationProvider::Google),
++			option(u"Yandex"_q, TranslationProvider::Yandex),
++			option(u"Microsoft"_q, TranslationProvider::Microsoft),
++			option(u"Native"_q, TranslationProvider::Native),
++		});
++}
++
++void ShowSelfDestructConfig(QWidget *parent) {
++	const auto current = StarkgramSettings::getInstance().selfDestructSeconds();
++	const auto durations = QVector<QPair<QString, int>>{
++		{ Tr(u"self_destruct_off"_q), 0 }, { u"15 s"_q, 15 },
++		{ u"30 s"_q, 30 }, { u"1 min"_q, 60 }, { u"5 min"_q, 300 },
++		{ u"15 min"_q, 900 }, { u"1 h"_q, 3600 }, { u"1 g"_q, 86400 },
++	};
++	auto options = QVector<CfgOption>();
++	for (const auto &[label, seconds] : durations) {
++		options.push_back({ label, current == seconds, seconds == 0,
++			[seconds] {
++				StarkgramSettings::getInstance().setSelfDestructSeconds(seconds);
++			} });
++	}
++	ShowOrderedConfig(parent, Tr(u"self_destruct"_q),
++		Tr(u"self_destruct"_q), {}, {}, {}, options);
++}
++
++void ShowPeerIdConfig(QWidget *parent) {
++	const auto current = StarkgramSettings::getInstance().showPeerId();
++	const auto option = [&](const QString &name, PeerIdDisplay value) {
++		return CfgOption{ name, current == value,
++			value == PeerIdDisplay::BotApi,
++			[value] { StarkgramSettings::getInstance().setShowPeerId(value); } };
++	};
++	ShowOrderedConfig(parent, Tr(u"peer_id_title"_q),
++		Tr(u"peer_id_title"_q) + u" · 123456789"_q, {}, {}, {},
++		{
++			option(Tr(u"peer_id_hidden"_q), PeerIdDisplay::Hidden),
++			option(u"Telegram API"_q, PeerIdDisplay::TelegramApi),
++			option(u"Bot API"_q, PeerIdDisplay::BotApi),
++		});
++}
++
++void ShowSendWithoutSoundConfig(QWidget *parent, quint64 userId) {
++	const auto current = StarkgramSettings::ghost(userId).sendWithoutSound();
++	const auto option = [&](const QString &key, SendWithoutSoundOption value) {
++		return CfgOption{ Tr(key), current == value,
++			value == SendWithoutSoundOption::Never,
++			[userId, value] {
++				StarkgramSettings::ghost(userId).setSendWithoutSound(value);
++			} };
++	};
++	ShowOrderedConfig(parent, Tr(u"silent_title"_q), Tr(u"silent_title"_q),
++		{}, {}, {},
++		{
++			option(u"silent_never"_q, SendWithoutSoundOption::Never),
++			option(u"silent_ghost"_q, SendWithoutSoundOption::InGhostMode),
++			option(u"silent_always"_q, SendWithoutSoundOption::Always),
++		});
++}
++
+ 
+ 
+ } // namespace Starkgram
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.h b/Telegram/SourceFiles/starkgram/starkgram.h
+--- a/Telegram/SourceFiles/starkgram/starkgram.h
++++ b/Telegram/SourceFiles/starkgram/starkgram.h
+@@ -48,1 +48,18 @@
++// Dedicated ordered config pages (patch 0011): complex functions and
++// former cycle-on-tap value rows open these dialogs (preview, ordered
++// rows/sliders/options, reset); simple toggles stay inline in settings.
++void ShowReactionsConfig(QWidget *parent);
++void ShowContextMenuElementsConfig(QWidget *parent, bool filtersEnabled);
++void ShowMessageFieldConfig(QWidget *parent);
++void ShowDrawerElementsConfig(QWidget *parent, bool hasBots, bool walletAvailable);
++void ShowSaveCategoriesConfig(QWidget *parent);
++void ShowSimilarChannelsConfig(QWidget *parent);
++void ShowConfirmationsConfig(QWidget *parent);
++void ShowWebviewWindowConfig(QWidget *parent);
++void ShowMessageSizeConfig(QWidget *parent);
++void ShowChannelBottomButtonConfig(QWidget *parent);
++void ShowTranslationServiceConfig(QWidget *parent);
++void ShowSelfDestructConfig(QWidget *parent);
++void ShowPeerIdConfig(QWidget *parent);
++void ShowSendWithoutSoundConfig(QWidget *parent, quint64 userId);
+ // Verified profile badge: recent signal only, never false "not using".
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+@@ -30,1 +30,2 @@
+ #include "styles/style_settings.h"
++#include "styles/style_starkgram_styles.h"
+@@ -35,1 +35,8 @@
+ #include <QtGui/QLinearGradient>
++#include <QCheckBox>
++#include <QDialog>
++#include <QDialogButtonBox>
++#include <QLabel>
++#include <QPushButton>
++#include <QSlider>
++#include <QVBoxLayout>
+@@ -55,1 +55,112 @@
++
++void ShowAppIconPage(QWidget *parent) {
++	QDialog dialog(parent ? parent->window() : nullptr);
++	dialog.setWindowTitle(tr::starkgram_AppIconHeader(tr::now));
++	dialog.setModal(true);
++	dialog.resize(520, 560);
++	dialog.setMinimumWidth(460);
++	auto *layout = new QVBoxLayout(&dialog);
++	auto *preview = new QLabel(
++		Starkgram::Tr(u"cfg_preview"_q), &dialog);
++	preview->setWordWrap(true);
++	layout->addWidget(preview);
++	auto *picker = new IconPicker(&dialog);
++	picker->setMinimumSize(420, 300);
++	layout->addWidget(picker);
++	auto *reset = new QPushButton(
++		Starkgram::Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(
++		reset->fontMetrics().horizontalAdvance(reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog, [&dialog] {
++		StarkgramSettings::getInstance().setAppIcon(QString());
++		dialog.accept();
++	});
++	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
++	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++		close->setText(Starkgram::Tr(u"close"_q));
++		close->setMinimumWidth(
++			close->fontMetrics().horizontalAdvance(close->text()) + 32);
++	}
++	layout->addWidget(buttons);
++	QObject::connect(buttons, &QDialogButtonBox::rejected,
++		&dialog, &QDialog::reject);
++	dialog.exec();
++}
++
++void ShowAvatarCornersPage(
++		QWidget *parent,
++		not_null<Window::SessionController*> controller) {
++	auto &settings = StarkgramSettings::getInstance();
++	QDialog dialog(parent ? parent->window() : nullptr);
++	dialog.setWindowTitle(tr::starkgram_AvatarCorners(tr::now));
++	dialog.setModal(true);
++	dialog.resize(520, 560);
++	dialog.setMinimumWidth(460);
++	auto *layout = new QVBoxLayout(&dialog);
++	auto *previewTitle = new QLabel(
++		Starkgram::Tr(u"cfg_preview"_q), &dialog);
++	previewTitle->setWordWrap(true);
++	layout->addWidget(previewTitle);
++	auto *preview = new AvatarCornersPreview(&dialog, controller);
++	preview->setMinimumHeight(120);
++	layout->addWidget(preview);
++	auto *value = new QLabel(
++		QString::number(settings.avatarCorners()), &dialog);
++	value->setWordWrap(true);
++	layout->addWidget(value);
++	auto *slider = new QSlider(Qt::Horizontal, &dialog);
++	slider->setRange(0, StarkgramUiSettings::kMaxAvatarCorners);
++	slider->setValue(settings.avatarCorners());
++	slider->setStyleSheet(
++		u"QSlider::groove:horizontal{height:6px;background:#4A2A20;"
++		"border-radius:3px;}"
++		"QSlider::sub-page:horizontal{background:#C1272D;"
++		"border-radius:3px;}"
++		"QSlider::handle:horizontal{width:18px;height:18px;"
++		"margin:-6px 0;border-radius:9px;background:#E8B33C;"
++		"border:2px solid #C1272D;}"_q);
++	layout->addWidget(slider);
++	QObject::connect(slider, &QSlider::valueChanged, &dialog,
++		[preview, value](int v) {
++			StarkgramSettings::getInstance().setAvatarCorners(v);
++			value->setText(QString::number(v));
++			preview->update();
++		});
++	auto *single = new QCheckBox(
++		tr::starkgram_SingleCornerRadius(tr::now), &dialog);
++	single->setChecked(settings.singleCornerRadius());
++	layout->addWidget(single);
++	QObject::connect(single, &QCheckBox::toggled, &dialog,
++		[](bool v) {
++			StarkgramSettings::getInstance().setSingleCornerRadius(v);
++		});
++	auto *note = new QLabel(
++		tr::starkgram_SingleCornerRadiusDescription(tr::now), &dialog);
++	note->setWordWrap(true);
++	layout->addWidget(note);
++	auto *reset = new QPushButton(
++		Starkgram::Tr(u"reset_defaults"_q), &dialog);
++	reset->setMinimumWidth(
++		reset->fontMetrics().horizontalAdvance(reset->text()) + 32);
++	layout->addWidget(reset);
++	QObject::connect(reset, &QPushButton::clicked, &dialog, [&dialog] {
++		auto &st = StarkgramSettings::getInstance();
++		st.setAvatarCorners(23);
++		st.setSingleCornerRadius(false);
++		dialog.accept();
++	});
++	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
++	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++		close->setText(Starkgram::Tr(u"close"_q));
++		close->setMinimumWidth(
++			close->fontMetrics().horizontalAdvance(close->text()) + 32);
++	}
++	layout->addWidget(buttons);
++	QObject::connect(buttons, &QDialogButtonBox::rejected,
++		&dialog, &QDialog::reject);
++	dialog.exec();
++	ShowRestartPrompt(controller);
++}
++
+ void BuildAppIcon(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+@@ -150,6 +150,6 @@
+-	builder.add([](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
+-		return {
+-			.widget = object_ptr<IconPicker>(ctx.container),
+-			.margin = st::settingsButtonNoIcon.padding,
+-		};
+-	});
++	builder.addButton({
++		.id = u"starkgram/appIcon"_q,
++		.title = tr::starkgram_AppIconHeader(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { ShowAppIconPage(builder.container()); },
++	});
+@@ -170,97 +170,9 @@
+-void BuildAvatarCorners(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+-	const auto settings = &StarkgramSettings::getInstance();
+-	const auto controller = builder.controller();
+-
+-	const auto mapRadius = [](int val) {
+-		if (val == 0) {
+-			return tr::starkgram_AvatarCornersSquare(tr::now).toUpper();
+-		} else if (val == StarkgramUiSettings::kMaxAvatarCorners) {
+-			return tr::starkgram_AvatarCornersCircle(tr::now).toUpper();
+-		}
+-		return QString::number(val);
+-	};
+-
+-	builder.add([=](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
+-		const auto container = ctx.container;
+-		auto title = object_ptr<Ui::FlatLabel>(
+-			container,
+-			tr::starkgram_AvatarCorners(),
+-			st::defaultSubsectionTitle);
+-		const auto titleRaw = title.data();
+-
+-		const auto badge = Ui::CreateChild<Ui::PaddingWrap<Ui::FlatLabel>>(
+-			container,
+-			object_ptr<Ui::FlatLabel>(
+-				container,
+-				settings->avatarCornersValue() | rpl::map(mapRadius),
+-				st::settingsPremiumNewBadge),
+-			st::starkgramBetaBadgePadding);
+-		badge->show();
+-		badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+-		badge->paintRequest() | rpl::on_next([=] {
+-			auto p = QPainter(badge);
+-			auto hq = PainterHighQualityEnabler(p);
+-			p.setPen(Qt::NoPen);
+-			p.setBrush(st::windowBgActive);
+-			const auto r = st::starkgramBetaBadgePadding.left();
+-			p.drawRoundedRect(badge->rect(), r, r);
+-		}, badge->lifetime());
+-
+-		titleRaw->geometryValue() | rpl::on_next([=](QRect geometry) {
+-			badge->moveToLeft(
+-				geometry.x()
+-					+ titleRaw->textMaxWidth()
+-					+ st::settingsPremiumNewBadgePosition.x(),
+-				geometry.y()
+-					+ (geometry.height() - badge->height()) / 2);
+-		}, badge->lifetime());
+-
+-		return {
+-			.widget = std::move(title),
+-			.margin = st::defaultSubsectionTitlePadding,
+-		};
+-	}, [] {
+-		return SearchEntry{
+-			.id = u"starkgram/avatarCorners"_q,
+-			.title = tr::starkgram_AvatarCorners(tr::now),
+-		};
+-	});
+-
+-	auto previewRaw = static_cast<AvatarCornersPreview*>(nullptr);
+-	builder.add([&](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
+-		auto preview = object_ptr<AvatarCornersPreview>(
+-			ctx.container,
+-			controller);
+-		previewRaw = preview.data();
+-		const auto vMargin = st::settingsButtonNoIcon.padding
+-			- st::defaultDialogRow.padding;
+-		return {
+-			.widget = std::move(preview),
+-			.margin = QMargins(0, vMargin.top(), 0, vMargin.bottom()),
+-		};
+-	});
+-
+-	starkgram.addSlider({
+-		.id = u"starkgram/avatarCornersSlider"_q,
+-		.title = rpl::single(QString()),
+-		.showTitle = false,
+-		.steps = StarkgramUiSettings::kMaxAvatarCorners + 1,
+-		.current = settings->avatarCorners(),
+-		.onChanged = [=](int val) {
+-			StarkgramSettings::getInstance().setAvatarCorners(val);
+-			if (previewRaw) {
+-				previewRaw->update();
+-			}
+-		},
+-		.onFinalChanged = [=](int val) {
+-			StarkgramSettings::getInstance().setAvatarCorners(val);
+-			ShowRestartPrompt(controller);
+-		},
+-	});
+-
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/singleCornerRadius"_q,
+-		.title = tr::starkgram_SingleCornerRadius(),
+-		.getter = &StarkgramSettings::singleCornerRadius,
+-		.setter = &StarkgramSettings::setSingleCornerRadius,
+-	});
++void BuildAvatarCorners(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
++	const auto controller = builder.controller();
++	builder.addSubsectionTitle(tr::starkgram_AvatarCorners());
++	builder.addButton({
++		.id = u"starkgram/avatarCorners"_q,
++		.title = tr::starkgram_AvatarCorners(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { ShowAvatarCornersPage(builder.container(), controller); },
++	});
+@@ -230,72 +230,65 @@
+-void BuildAppearance(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+-	const auto settings = &StarkgramSettings::getInstance();
+-
+-	builder.addSubsectionTitle(tr::starkgram_CategoryAppearance());
+-
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/materialSwitches"_q,
+-		.altIds = { u"starkgram/newSwitchStyle"_q },
+-		.title = tr::starkgram_MaterialSwitches(),
+-		.getter = &StarkgramSettings::materialSwitches,
+-		.setter = &StarkgramSettings::setMaterialSwitches,
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/disableCustomBackgrounds"_q,
+-		.altIds = { u"starkgram/customThemes"_q },
+-		.title = tr::starkgram_DisableCustomBackgrounds(),
+-		.getter = &StarkgramSettings::disableCustomBackgrounds,
+-		.setter = &StarkgramSettings::setDisableCustomBackgrounds,
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/hidePremiumStatuses"_q,
+-		.title = tr::starkgram_HidePremiumStatuses(),
+-		.getter = &StarkgramSettings::hidePremiumStatuses,
+-		.setter = &StarkgramSettings::setHidePremiumStatuses,
+-	});
+-
+-	builder.addButton({
+-		.id = u"starkgram/appFont"_q,
+-		.title = rpl::single(Starkgram::Tr(u"font_title"_q)),
+-		.st = &st::settingsButtonNoIcon,
+-		.onClick = [=] {
+-			Starkgram::ShowFontConfig(controller->widget());
+-		},
+-	});
+-	builder.addButton({
+-		.id = u"starkgram/glassBubbles"_q,
+-		.title = rpl::single(Starkgram::Tr(u"glass_chats"_q)),
+-		.st = &st::settingsButtonNoIcon,
+-		.onClick = [=] {
+-			Starkgram::ShowGlassBubblesConfig(controller->widget());
+-		},
+-	});
+-	builder.addButton({
+-		.id = u"starkgram/badgeVariant"_q,
+-		.title = rpl::single(Starkgram::Tr(u"badge_title"_q)),
+-		.st = &st::settingsButtonNoIcon,
+-		.onClick = [=] {
+-			Starkgram::ShowBadgeConfig(controller->widget());
+-		},
+-	});
+-	const auto controller = builder.controller();
+-	builder.addButton({
+-		.id = u"starkgram/monoFont"_q,
+-		.title = tr::starkgram_MonospaceFont(),
+-		.st = &st::settingsButtonNoIcon,
+-		.label = rpl::combine(
+-			settings->monoFontValue(),
+-			tr::starkgram_FontDefault()
+-		) | rpl::map([](const QString &font, const QString &fallback) {
+-			return font.isEmpty() ? fallback : font;
+-		}),
+-		.onClick = [=] {
+-			StarkgramUi::FontSelectorBox::Show(
+-				controller,
+-				[=](const QString &font) {
+-					StarkgramSettings::getInstance().setMonoFont(font);
+-				});
+-		},
+-	});
+-
+-	starkgram.addSectionDivider();
+-}
++void BuildAppearance(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
++	const auto controller = builder.controller();
++
++	builder.addSubsectionTitle(tr::starkgram_CategoryAppearance());
++
++	// Font import page first, then glass/badge/mono pages,
++	// simple toggles inline after.
++	builder.addButton({
++		.id = u"starkgram/appFont"_q,
++		.title = rpl::single(Starkgram::Tr(u"font_title"_q)),
++		.st = &st::settingsButtonNoIcon,
++		.onClick = [=] {
++			Starkgram::ShowFontConfig(controller->widget());
++		},
++	});
++	builder.addButton({
++		.id = u"starkgram/glassBubbles"_q,
++		.title = rpl::single(Starkgram::Tr(u"glass_chats"_q)),
++		.st = &st::settingsButtonNoIcon,
++		.onClick = [=] {
++			Starkgram::ShowGlassBubblesConfig(controller->widget());
++		},
++	});
++	builder.addButton({
++		.id = u"starkgram/badgeVariant"_q,
++		.title = rpl::single(Starkgram::Tr(u"badge_title"_q)),
++		.st = &st::settingsButtonNoIcon,
++		.onClick = [=] {
++			Starkgram::ShowBadgeConfig(controller->widget());
++		},
++	});
++	builder.addButton({
++		.id = u"starkgram/monoFont"_q,
++		.title = tr::starkgram_MonospaceFont(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] {
++			StarkgramUi::FontSelectorBox::Show(
++				controller,
++				[=](const QString &font) {
++					StarkgramSettings::getInstance().setMonoFont(font);
++				});
++
++	starkgram.addSettingToggle({
++		.id = u"starkgram/materialSwitches"_q,
++		.altIds = { u"starkgram/newSwitchStyle"_q },
++		.title = tr::starkgram_MaterialSwitches(),
++		.getter = &StarkgramSettings::materialSwitches,
++		.setter = &StarkgramSettings::setMaterialSwitches,
++	});
++	starkgram.addSettingToggle({
++		.id = u"starkgram/disableCustomBackgrounds"_q,
++		.altIds = { u"starkgram/customThemes"_q },
++		.title = tr::starkgram_DisableCustomBackgrounds(),
++		.getter = &StarkgramSettings::disableCustomBackgrounds,
++		.setter = &StarkgramSettings::setDisableCustomBackgrounds,
++	});
++	starkgram.addSettingToggle({
++		.id = u"starkgram/hidePremiumStatuses"_q,
++		.title = tr::starkgram_HidePremiumStatuses(),
++		.getter = &StarkgramSettings::hidePremiumStatuses,
++		.setter = &StarkgramSettings::setHidePremiumStatuses,
++	});
++
++	starkgram.addSectionDivider();
++}
+@@ -320,107 +320,13 @@
+-void BuildDrawerElements(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+-	builder.addSubsectionTitle(tr::starkgram_DrawerElementsHeader());
+-
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showMyProfileInDrawer"_q,
+-		.title = tr::lng_menu_my_profile(),
+-		.getter = &StarkgramSettings::showMyProfileInDrawer,
+-		.setter = &StarkgramSettings::setShowMyProfileInDrawer,
+-		.icon = { &st::menuIconProfile },
+-	});
+-
+-	const auto controller = builder.controller();
+-	if (controller && HasDrawerBots(controller)) {
+-		starkgram.addSettingToggle({
+-			.id = u"starkgram/showBotsInDrawer"_q,
+-			.title = tr::lng_filters_type_bots(),
+-			.getter = &StarkgramSettings::showBotsInDrawer,
+-			.setter = &StarkgramSettings::setShowBotsInDrawer,
+-			.icon = { &st::menuIconBot },
+-		});
+-	}
+-
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showNewGroupInDrawer"_q,
+-		.title = tr::lng_create_group_title(),
+-		.getter = &StarkgramSettings::showNewGroupInDrawer,
+-		.setter = &StarkgramSettings::setShowNewGroupInDrawer,
+-		.icon = { &st::menuIconGroups },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showNewChannelInDrawer"_q,
+-		.title = tr::lng_create_channel_title(),
+-		.getter = &StarkgramSettings::showNewChannelInDrawer,
+-		.setter = &StarkgramSettings::setShowNewChannelInDrawer,
+-		.icon = { &st::menuIconChannel },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showContactsInDrawer"_q,
+-		.title = tr::lng_menu_contacts(),
+-		.getter = &StarkgramSettings::showContactsInDrawer,
+-		.setter = &StarkgramSettings::setShowContactsInDrawer,
+-		.icon = { &st::menuIconUserShow },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showCallsInDrawer"_q,
+-		.title = tr::lng_menu_calls(),
+-		.getter = &StarkgramSettings::showCallsInDrawer,
+-		.setter = &StarkgramSettings::setShowCallsInDrawer,
+-		.icon = { &st::menuIconPhone },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showSavedMessagesInDrawer"_q,
+-		.title = tr::lng_saved_messages(),
+-		.getter = &StarkgramSettings::showSavedMessagesInDrawer,
+-		.setter = &StarkgramSettings::setShowSavedMessagesInDrawer,
+-		.icon = { &st::menuIconSavedMessages },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showLReadToggleInDrawer"_q,
+-		.title = tr::starkgram_LReadMessages(),
+-		.getter = &StarkgramSettings::showLReadToggleInDrawer,
+-		.setter = &StarkgramSettings::setShowLReadToggleInDrawer,
+-		.icon = { &st::starkgramLReadMenuIcon },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showSReadToggleInDrawer"_q,
+-		.title = tr::starkgram_SReadMessages(),
+-		.getter = &StarkgramSettings::showSReadToggleInDrawer,
+-		.setter = &StarkgramSettings::setShowSReadToggleInDrawer,
+-		.icon = { &st::starkgramSReadMenuIcon },
+-	});
+-	if (controller && controller->session().appConfig().walletAvailable()) {
+-		starkgram.addSettingToggle({
+-			.id = u"starkgram/showMoneyInDrawer"_q,
+-			.title = tr::lng_wallet_menu(),
+-			.getter = &StarkgramSettings::showMoneyInDrawer,
+-			.setter = &StarkgramSettings::setShowMoneyInDrawer,
+-			.icon = { &st::walletMenuIcon },
+-		});
+-	}
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showNightModeToggleInDrawer"_q,
+-		.title = tr::lng_menu_night_mode(),
+-		.getter = &StarkgramSettings::showNightModeToggleInDrawer,
+-		.setter = &StarkgramSettings::setShowNightModeToggleInDrawer,
+-		.icon = { &st::menuIconNightMode },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showGhostToggleInDrawer"_q,
+-		.title = tr::starkgram_GhostModeToggle(),
+-		.getter = &StarkgramSettings::showGhostToggleInDrawer,
+-		.setter = &StarkgramSettings::setShowGhostToggleInDrawer,
+-		.icon = { &st::starkgramGhostIcon },
+-	});
+-
+-#if defined Q_OS_WIN || defined Q_OS_MAC
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showStreamerToggleInDrawer"_q,
+-		.title = tr::starkgram_StreamerModeToggle(),
+-		.getter = &StarkgramSettings::showStreamerToggleInDrawer,
+-		.setter = &StarkgramSettings::setShowStreamerToggleInDrawer,
+-		.icon = { &st::starkgramStreamerModeMenuIcon },
+-	});
+-#endif // Q_OS_WIN || Q_OS_MAC
+-
+-	builder.addSkip();
+-}
++void BuildDrawerElements(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
++	builder.addSubsectionTitle(tr::starkgram_DrawerElementsHeader());
++	const auto controller = builder.controller();
++	builder.addButton({
++		.id = u"starkgram/drawerElements"_q,
++		.title = tr::starkgram_DrawerElementsHeader(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowDrawerElementsConfig(builder.container(),
++			controller && HasDrawerBots(controller),
++			controller && controller->session().appConfig().walletAvailable()); },
++	});
++	builder.addSkip();
++}
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+@@ -25,1 +25,2 @@
+ #include "styles/style_settings.h"
++#include "styles/style_starkgram_styles.h"
+@@ -30,26 +30,3 @@
+ namespace {
+-struct PreviewState {
+-	MessagePreview *widget = nullptr;
+-};
+-
+-using ContextMenuSetter = void (StarkgramSettings::*)(ContextMenuVisibility);
+-
+-[[nodiscard]] Fn<void(int)> SetContextMenuVisibility(
+-		ContextMenuSetter setter) {
+-	return [=](int index) {
+-		(StarkgramSettings::getInstance().*setter)(
+-			static_cast<ContextMenuVisibility>(index));
+-	};
+-}
+-
+-using ContextMenuSetter = void (StarkgramSettings::*)(ContextMenuVisibility);
+-
+-[[nodiscard]] Fn<void(int)> SetContextMenuVisibility(
+-		ContextMenuSetter setter) {
+-	return [=](int index) {
+-		(StarkgramSettings::getInstance().*setter)(
+-			static_cast<ContextMenuVisibility>(index));
+-	};
+-}
+ 
+ void BuildLeadgramOrder(
+@@ -120,30 +120,6 @@
+-	{
+-		const auto providers = std::vector<TranslationProvider>{
+-			TranslationProvider::Telegram,
+-			TranslationProvider::Google,
+-			TranslationProvider::Yandex,
+-			TranslationProvider::Microsoft,
+-			TranslationProvider::Native,
+-		};
+-		auto initial = 0;
+-		for (auto i = 0; i < int(providers.size()); ++i) {
+-			if (providers[i] == settings->translationProvider()) {
+-				initial = i;
+-			}
+-		}
+-		starkgram.addChooseButton({
+-			.id = u"starkgram/translationService"_q,
+-			.title = rpl::single(
+-				Starkgram::Tr(u"translation_service"_q)),
+-			.boxTitle = rpl::single(
+-				Starkgram::Tr(u"translation_service"_q)),
+-			.initialSelection = initial,
+-			.options = { u"Telegram"_q, u"Google"_q, u"Yandex"_q,
+-				u"Microsoft"_q, u"Native"_q },
+-			.setter = [providers](int index) {
+-				StarkgramSettings::getInstance()
+-					.setTranslationProvider(providers[index]);
+-			},
+-			.keywords = { u"translate"_q },
+-		});
+-	}
++	builder.addButton({
++		.id = u"starkgram/translationService"_q,
++		.title = rpl::single(Starkgram::Tr(u"translation_service"_q)),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowTranslationServiceConfig(controller->widget()); },
++	});
+@@ -210,25 +210,6 @@
+-	{
+-		const auto durations = std::vector<int>{
+-			0, 15, 30, 60, 300, 900, 3600, 86400 };
+-		auto initial = 0;
+-		for (auto i = 0; i < int(durations.size()); ++i) {
+-			if (durations[i] == settings->selfDestructSeconds()) {
+-				initial = i;
+-			}
+-		}
+-		starkgram.addChooseButton({
+-			.id = u"starkgram/selfDestruct"_q,
+-			.title = rpl::single(Starkgram::Tr(u"self_destruct"_q)),
+-			.boxTitle = rpl::single(Starkgram::Tr(u"self_destruct"_q)),
+-			.initialSelection = initial,
+-			.options = {
+-				Starkgram::Tr(u"self_destruct_off"_q),
+-				u"15 s"_q, u"30 s"_q, u"1 min"_q, u"5 min"_q,
+-				u"15 min"_q, u"1 h"_q, u"1 g"_q },
+-			.setter = [durations](int index) {
+-				StarkgramSettings::getInstance()
+-					.setSelfDestructSeconds(durations[index]);
+-			},
+-			.keywords = { u"self-destruct"_q, u"ttl"_q },
+-		});
+-	}
++	builder.addButton({
++		.id = u"starkgram/selfDestruct"_q,
++		.title = rpl::single(Starkgram::Tr(u"self_destruct"_q)),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowSelfDestructConfig(controller->widget()); },
++	});
+@@ -240,24 +240,8 @@
+-	starkgram.addCollapsibleToggle({
+-		.id = u"starkgram/hideReactions"_q,
+-		.title = tr::starkgram_HideReactions(),
+-		.checkboxes = {
+-			NestedEntry{
+-				tr::starkgram_HideReactionsInChannels(tr::now),
+-				[] { return !StarkgramSettings::getInstance().showChannelReactions(); },
+-				[](bool v) { StarkgramSettings::getInstance().setShowChannelReactions(!v); }
+-			},
+-			NestedEntry{
+-				tr::starkgram_HideReactionsInGroups(tr::now),
+-				[] { return !StarkgramSettings::getInstance().showGroupReactions(); },
+-				[](bool v) { StarkgramSettings::getInstance().setShowGroupReactions(!v); }
+-			},
+-			NestedEntry{
+-				tr::starkgram_HideReactionsInPrivateChats(tr::now),
+-				[] { return !StarkgramSettings::getInstance().showPrivateChatReactions(); },
+-				[](bool v) { StarkgramSettings::getInstance().setShowPrivateChatReactions(!v); }
+-			}
+-		},
+-		.toggledWhenAll = false,
+-	});
++	builder.addButton({
++		.id = u"starkgram/hideReactions"_q,
++		.title = tr::starkgram_HideReactions(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowReactionsConfig(builder.container()); },
++	});
+ 
+ 	starkgram.addSectionDivider();
+@@ -270,28 +270,8 @@
+ 	builder.addSubsectionTitle(tr::lng_premium_double_limits_subtitle_channels());
+ 
+-	static constexpr auto kBottomButtons = std::array{
+-		ChannelBottomButton::Hidden,
+-		ChannelBottomButton::AddToNews,
+-		ChannelBottomButton::MuteUnmute,
+-		ChannelBottomButton::DiscussWithFallback,
+-	};
+-	const auto bottomButton = ranges::find(
+-		kBottomButtons,
+-		settings->channelBottomButton());
+-	starkgram.addChooseButton({
+-		.id = u"starkgram/channelBottomButton"_q,
+-		.altIds = { u"starkgram/bottomButton"_q },
+-		.title = tr::starkgram_ChannelBottomButton(),
+-		.boxTitle = tr::starkgram_ChannelBottomButton(),
+-		.initialSelection = int(bottomButton - kBottomButtons.begin()),
+-		.options = {
+-			tr::starkgram_ChannelBottomButtonHide(tr::now),
+-			tr::lng_channel_add_to_news(tr::now),
+-			tr::starkgram_ChannelBottomButtonMute(tr::now),
+-			tr::starkgram_ChannelBottomButtonDiscuss(tr::now),
+-		},
+-		.setter = [](int index) {
+-			StarkgramSettings::getInstance().setChannelBottomButton(
+-				kBottomButtons[index]);
+-		},
+-	});
++	builder.addButton({
++		.id = u"starkgram/channelBottomButton"_q,
++		.title = tr::starkgram_ChannelBottomButton(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowChannelBottomButtonConfig(builder.container()); },
++	});
+@@ -330,6 +330,5 @@
+-void BuildMarks(
+-		SectionBuilder &builder,
+-		StarkgramSectionBuilder &starkgram,
+-		std::shared_ptr<PreviewState> previewState) {
+-	const auto settings = &StarkgramSettings::getInstance();
+-	const auto controller = builder.controller();
++void BuildMarks(
++		SectionBuilder &builder,
++		StarkgramSectionBuilder &starkgram) {
++	const auto settings = &StarkgramSettings::getInstance();
++	const auto controller = builder.controller();
+@@ -345,15 +345,2 @@
+ 	builder.addSubsectionTitle(tr::lng_settings_messages());
+ 
+-	builder.add([=](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
+-		auto preview = object_ptr<MessagePreview>(ctx.container, controller);
+-		previewState->widget = preview.data();
+-		return {
+-			.widget = std::move(preview),
+-			.margin = style::margins(
+-				0,
+-				st::defaultVerticalListSkip,
+-				0,
+-				st::settingsPrivacySkipTop),
+-		};
+-	});
+-
+@@ -360,1 +360,0 @@
+-			.label = StarkgramSettings::getInstance().deletedMarkValue(),
+@@ -375,1 +375,0 @@
+-			.label = StarkgramSettings::getInstance().editedMarkValue(),
+@@ -450,32 +450,2 @@
+-	starkgram.addSlider({
+-		.id = u"starkgram/deletedOpacity"_q,
+-		.title = rpl::single(Starkgram::Tr(u"deleted_opacity"_q)),
+-		.steps = 17,
+-		.current = (settings->starkDeletedOpacity() - 20) / 5,
+-		.indexToValue = [](int index) { return 20 + index * 5; },
+-		.onChanged = nullptr,
+-		.onFinalChanged = [](int index) {
+-			StarkgramSettings::getInstance().setStarkDeletedOpacity(
+-				20 + index * 5);
+-		},
+-		.formatLabel = [](int index) {
+-			return QString::number(20 + index * 5) + u"%"_q;
+-		},
+-		.keywords = { u"starkgram"_q, u"opacity"_q },
+-	});
+-	starkgram.addSlider({
+-		.id = u"starkgram/deletedOutline"_q,
+-		.title = rpl::single(Starkgram::Tr(u"deleted_outline"_q)),
+-		.steps = 5,
+-		.current = settings->starkDeletedOutlineWidth(),
+-		.indexToValue = [](int index) { return index; },
+-		.onChanged = nullptr,
+-		.onFinalChanged = [](int index) {
+-			StarkgramSettings::getInstance()
+-				.setStarkDeletedOutlineWidth(index);
+-		},
+-		.formatLabel = [](int index) { return QString::number(index); },
+-		.keywords = { u"starkgram"_q, u"outline"_q },
+-	});
+ 
+ 	starkgram.addSectionDivider();
+@@ -460,60 +460,13 @@
+-void BuildWideMessagesMultiplier(
+-		SectionBuilder &builder,
+-		StarkgramSectionBuilder &starkgram,
+-		std::shared_ptr<PreviewState> previewState) {
+-	const auto settings = &StarkgramSettings::getInstance();
+-
+-	constexpr auto kMinSize = 1.00;
+-	constexpr auto kStep = 0.05;
+-
+-	const auto valueToIndex = [=](double value) {
+-		return static_cast<int>(std::round((value - kMinSize) / kStep));
+-	};
+-
+-	const auto controller = builder.controller();
+-	starkgram.addSlider({
+-		.id = u"starkgram/messageBubbleRadius"_q,
+-		.title = tr::starkgram_MessageBubbleRadius(),
+-		.steps = 17,
+-		.current = settings->messageBubbleRadius(),
+-		.indexToValue = [](int index) { return index; },
+-		.onChanged = [=](int index) {
+-			if (previewState->widget) {
+-				previewState->widget->setBubbleRadius(index);
+-			}
+-		},
+-		.onFinalChanged = [=](int index) {
+-			if (previewState->widget) {
+-				previewState->widget->setBubbleRadius(index);
+-			}
+-			StarkgramSettings::getInstance().setMessageBubbleRadius(index);
+-			ShowRestartPrompt(controller);
+-		},
+-		.formatLabel = [](int index) {
+-			return QString::number(index);
+-		},
+-	});
+-
+-	starkgram.addSectionDivider();
+-
+-	starkgram.addSlider({
+-		.id = u"starkgram/wideMultiplier"_q,
+-		.title = tr::starkgram_SettingsWideMultiplier(),
+-		.steps = 61, // (4.00 - 1.00) / 0.05 + 1
+-		.current = valueToIndex(settings->wideMultiplier()),
+-		.indexToValue = [](int index) { return index; },
+-		.onChanged = nullptr,
+-		.onFinalChanged = [=](int index) {
+-			StarkgramSettings::getInstance().setWideMultiplier(
+-				kMinSize + index * kStep);
+-			ShowRestartPrompt(controller);
+-		},
+-		.formatLabel = [=](int index) {
+-			return QString::number(kMinSize + index * kStep, 'f', 2);
+-		},
+-	});
+-
+-	builder.addSkip();
+-	builder.addDividerText(tr::starkgram_SettingsWideMultiplierDescription());
+-	builder.addSkip();
+-}
++void BuildWideMessagesMultiplier(
++		SectionBuilder &builder,
++		StarkgramSectionBuilder &starkgram) {
++	builder.addSubsectionTitle(rpl::single(
++		Starkgram::Tr(u"message_size_title"_q)));
++	builder.addButton({
++		.id = u"starkgram/messageSize"_q,
++		.title = rpl::single(Starkgram::Tr(u"message_size_title"_q)),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowMessageSizeConfig(builder.container()); },
++	});
++	starkgram.addSectionDivider();
++}
+@@ -480,88 +480,13 @@
+-void BuildContextMenuElements(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+-	const auto settings = &StarkgramSettings::getInstance();
+-
+-	builder.addSubsectionTitle(tr::starkgram_ContextMenuElementsHeader());
+-
+-	const auto options = std::vector{
+-		tr::starkgram_SettingsContextMenuItemHidden(tr::now),
+-		tr::starkgram_SettingsContextMenuItemShown(tr::now),
+-		tr::starkgram_SettingsContextMenuItemExtended(tr::now),
+-	};
+-
+-	starkgram.addChooseButton({
+-		.id = u"starkgram/showReactionsPanelInContextMenu"_q,
+-		.title = tr::starkgram_SettingsContextMenuReactionsPanel(),
+-		.boxTitle = tr::starkgram_SettingsContextMenuTitle(),
+-		.initialSelection = static_cast<int>(settings->showReactionsPanelInContextMenu()),
+-		.options = options,
+-		.setter = SetContextMenuVisibility(
+-			&StarkgramSettings::setShowReactionsPanelInContextMenu),
+-		.icon = { &st::menuIconReactions },
+-	});
+-	starkgram.addChooseButton({
+-		.id = u"starkgram/showViewsPanelInContextMenu"_q,
+-		.title = tr::starkgram_SettingsContextMenuViewsPanel(),
+-		.boxTitle = tr::starkgram_SettingsContextMenuTitle(),
+-		.initialSelection = static_cast<int>(settings->showViewsPanelInContextMenu()),
+-		.options = options,
+-		.setter = SetContextMenuVisibility(
+-			&StarkgramSettings::setShowViewsPanelInContextMenu),
+-		.icon = { &st::menuIconShowInChat },
+-	});
+-	starkgram.addChooseButton({
+-		.id = u"starkgram/showHideMessageInContextMenu"_q,
+-		.title = tr::starkgram_ContextHideMessage(),
+-		.boxTitle = tr::starkgram_SettingsContextMenuTitle(),
+-		.initialSelection = static_cast<int>(settings->showHideMessageInContextMenu()),
+-		.options = options,
+-		.setter = SetContextMenuVisibility(
+-			&StarkgramSettings::setShowHideMessageInContextMenu),
+-		.icon = { &st::menuIconClear },
+-	});
+-	starkgram.addChooseButton({
+-		.id = u"starkgram/showUserMessagesInContextMenu"_q,
+-		.title = tr::starkgram_UserMessagesMenuText(),
+-		.boxTitle = tr::starkgram_SettingsContextMenuTitle(),
+-		.initialSelection = static_cast<int>(settings->showUserMessagesInContextMenu()),
+-		.options = options,
+-		.setter = SetContextMenuVisibility(
+-			&StarkgramSettings::setShowUserMessagesInContextMenu),
+-		.icon = { &st::menuIconTTL },
+-	});
+-	starkgram.addChooseButton({
+-		.id = u"starkgram/showMessageDetailsInContextMenu"_q,
+-		.title = tr::starkgram_MessageDetailsPC(),
+-		.boxTitle = tr::starkgram_SettingsContextMenuTitle(),
+-		.initialSelection = static_cast<int>(settings->showMessageDetailsInContextMenu()),
+-		.options = options,
+-		.setter = SetContextMenuVisibility(
+-			&StarkgramSettings::setShowMessageDetailsInContextMenu),
+-		.icon = { &st::menuIconInfo },
+-	});
+-	starkgram.addChooseButton({
+-		.id = u"starkgram/showRepeatMessageInContextMenu"_q,
+-		.title = tr::starkgram_RepeatMessage(),
+-		.boxTitle = tr::starkgram_SettingsContextMenuTitle(),
+-		.initialSelection = static_cast<int>(settings->showRepeatMessageInContextMenu()),
+-		.options = options,
+-		.setter = SetContextMenuVisibility(
+-			&StarkgramSettings::setShowRepeatMessageInContextMenu),
+-		.icon = { &st::starkgramRepeatMenuIcon },
+-	});
+-	if (settings->filtersEnabled()) {
+-		starkgram.addChooseButton({
+-			.id = u"starkgram/showAddFilterInContextMenu"_q,
+-			.title = tr::starkgram_RegexFilterQuickAdd(),
+-			.boxTitle = tr::starkgram_SettingsContextMenuTitle(),
+-			.initialSelection = static_cast<int>(settings->showAddFilterInContextMenu()),
+-			.options = options,
+-			.setter = SetContextMenuVisibility(
+-				&StarkgramSettings::setShowAddFilterInContextMenu),
+-			.icon = { &st::menuIconAddToFolder },
+-		});
+-	}
+-
+-	builder.addSkip();
+-	builder.addDividerText(tr::starkgram_SettingsContextMenuDescription());
+-	builder.addSkip();
+-}
++void BuildContextMenuElements(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
++	builder.addSubsectionTitle(tr::starkgram_ContextMenuElementsHeader());
++	builder.addButton({
++		.id = u"starkgram/contextMenuElements"_q,
++		.title = tr::starkgram_ContextMenuElementsHeader(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowContextMenuElementsConfig(builder.container(),
++			StarkgramSettings::getInstance().filtersEnabled()); },
++	});
++	builder.addSkip();
++	builder.addDividerText(tr::starkgram_SettingsContextMenuDescription());
++	builder.addSkip();
++}
+@@ -500,57 +500,12 @@
+-void BuildMessageFieldElements(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+-	builder.addSubsectionTitle(tr::starkgram_MessageFieldElementsHeader());
+-
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showAttachButtonInMessageField"_q,
+-		.title = tr::starkgram_MessageFieldElementAttach(),
+-		.getter = &StarkgramSettings::showAttachButtonInMessageField,
+-		.setter = &StarkgramSettings::setShowAttachButtonInMessageField,
+-		.icon = { &st::messageFieldAttachIcon },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showCommandsButtonInMessageField"_q,
+-		.title = tr::starkgram_MessageFieldElementCommands(),
+-		.getter = &StarkgramSettings::showCommandsButtonInMessageField,
+-		.setter = &StarkgramSettings::setShowCommandsButtonInMessageField,
+-		.icon = { &st::messageFieldCommandsIcon },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showAutoDeleteButtonInMessageField"_q,
+-		.title = tr::starkgram_MessageFieldElementTTL(),
+-		.getter = &StarkgramSettings::showAutoDeleteButtonInMessageField,
+-		.setter = &StarkgramSettings::setShowAutoDeleteButtonInMessageField,
+-		.icon = { &st::messageFieldTTLIcon },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showEmojiButtonInMessageField"_q,
+-		.title = tr::starkgram_MessageFieldElementEmoji(),
+-		.getter = &StarkgramSettings::showEmojiButtonInMessageField,
+-		.setter = &StarkgramSettings::setShowEmojiButtonInMessageField,
+-		.icon = { &st::messageFieldEmojiIcon },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showMicrophoneButtonInMessageField"_q,
+-		.title = tr::starkgram_MessageFieldElementVoice(),
+-		.getter = &StarkgramSettings::showMicrophoneButtonInMessageField,
+-		.setter = &StarkgramSettings::setShowMicrophoneButtonInMessageField,
+-		.icon = { &st::messageFieldVoiceIcon },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showGiftButtonInMessageField"_q,
+-		.title = tr::lng_profile_action_short_gift(),
+-		.getter = &StarkgramSettings::showGiftButtonInMessageField,
+-		.setter = &StarkgramSettings::setShowGiftButtonInMessageField,
+-		.icon = { &st::settingsButtonIconGift },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showAiEditorButtonInMessageField"_q,
+-		.title = tr::lng_ai_compose_title(),
+-		.getter = &StarkgramSettings::showAiEditorButtonInMessageField,
+-		.setter = &StarkgramSettings::setShowAiEditorButtonInMessageField,
+-		.icon = { &st::messageFieldCocoonAiIcon },
+-	});
+-
+-	starkgram.addSectionDivider();
+-}
+-
++void BuildMessageFieldElements(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
++	builder.addSubsectionTitle(tr::starkgram_MessageFieldElementsHeader());
++	builder.addButton({
++		.id = u"starkgram/messageFieldElements"_q,
++		.title = tr::starkgram_MessageFieldElementsHeader(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowMessageFieldConfig(builder.container()); },
++	});
++	starkgram.addSectionDivider();
++}
++
+ void BuildMessageFieldPopups
+@@ -510,22 +510,2 @@
+-void BuildMessageFieldPopups(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+-	builder.addSubsectionTitle(tr::starkgram_MessageFieldPopupsHeader());
+-
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showAttachPopup"_q,
+-		.title = tr::starkgram_MessageFieldElementAttach(),
+-		.getter = &StarkgramSettings::showAttachPopup,
+-		.setter = &StarkgramSettings::setShowAttachPopup,
+-		.icon = { &st::messageFieldAttachIcon },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/showEmojiPopup"_q,
+-		.title = tr::starkgram_MessageFieldElementEmoji(),
+-		.getter = &StarkgramSettings::showEmojiPopup,
+-		.setter = &StarkgramSettings::setShowEmojiPopup,
+-		.icon = { &st::messageFieldEmojiIcon },
+-	});
+-}
+-
+-const auto kMeta
+ 
+ const auto kMeta
+@@ -720,4 +720,3 @@
+ 	auto starkgram = StarkgramSectionBuilder(builder);
+-	const auto previewState = std::make_shared<PreviewState>();
+ 
+ 	builder.addSkip();
+@@ -730,2 +730,2 @@
+-	BuildMarks(builder, starkgram, previewState);
+-	BuildWideMessagesMultiplier(builder, starkgram, previewState);
++	BuildMarks(builder, starkgram);
++	BuildWideMessagesMultiplier(builder, starkgram);
+@@ -735,1 +735,0 @@
+-	BuildMessageFieldPopups(builder, starkgram);
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp
+@@ -30,1 +30,2 @@
+ #include "styles/style_settings.h"
++#include "styles/style_starkgram_styles.h"
+@@ -55,3 +55,3 @@
+-		.id = u"starkgram/filtersEnabled"_q,
+-		.title = tr::starkgram_RegexFiltersEnable(),
+-		.st = &st::settingsButtonNoIcon,
++		.id = u"starkgram/filtersEnabled"_q,
++		.title = tr::starkgram_RegexFiltersEnable(),
++		.st = &st::starkgramSettingsButtonNoIcon,
+@@ -55,4 +55,4 @@
+-		.id = u"starkgram/filtersEnabledInChats"_q,
+-		.altIds = { u"starkgram/filtersInChats"_q },
+-		.title = tr::starkgram_RegexFiltersEnableSharedInChats(),
+-		.st = &st::settingsButtonNoIcon,
++		.id = u"starkgram/filtersEnabledInChats"_q,
++		.altIds = { u"starkgram/filtersInChats"_q },
++		.title = tr::starkgram_RegexFiltersEnableSharedInChats(),
++		.st = &st::starkgramSettingsButtonNoIcon,
+@@ -55,3 +55,3 @@
+-		.id = u"starkgram/hideFromBlocked"_q,
+-		.title = tr::starkgram_FiltersHideFromBlocked(),
+-		.st = &st::settingsButtonNoIcon,
++		.id = u"starkgram/hideFromBlocked"_q,
++		.title = tr::starkgram_FiltersHideFromBlocked(),
++		.st = &st::starkgramSettingsButtonNoIcon,
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp
+@@ -25,1 +25,2 @@
+ #include "styles/style_settings.h"
++#include "styles/style_starkgram_styles.h"
+@@ -40,87 +40,11 @@
+-void BuildTranslator(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+-	builder.addSubsectionTitle(tr::lng_context_translate());
+-
+-	const auto settings = &StarkgramSettings::getInstance();
+-
+-	const auto options = std::vector{
+-		std::pair(TranslationProvider::Telegram, u"Telegram"_q),
+-		std::pair(TranslationProvider::Google, u"Google"_q),
+-		std::pair(TranslationProvider::Yandex, u"Yandex"_q),
+-		std::pair(TranslationProvider::Microsoft, u"Microsoft"_q),
+-	};
+-	const auto nativeAvailable = Platform::IsTranslateProviderAvailable();
+-	auto availableOptions = options;
+-	if (nativeAvailable) {
+-		availableOptions.push_back(std::pair(
+-			TranslationProvider::Native,
+-			[] {
+-				if constexpr (Platform::IsMac()) {
+-					return u"macOS"_q;
+-				} else if constexpr (Platform::IsWindows()) {
+-					return u"Windows"_q;
+-				} else {
+-					return u"Linux"_q;
+-				}
+-			}()));
+-	}
+-	auto optionLabels = std::vector<QString>();
+-	optionLabels.reserve(availableOptions.size());
+-	for (const auto &option : availableOptions) {
+-		optionLabels.push_back(option.second);
+-	}
+-
+-	const auto getIndex = [=](TranslationProvider val) {
+-		const auto i = ranges::find(
+-			availableOptions,
+-			val,
+-			&std::pair<TranslationProvider, QString>::first);
+-		return (i != end(availableOptions))
+-			? int(i - begin(availableOptions))
+-			: 0;
+-	};
+-
+-	auto currentVal = StarkgramSettings::getInstance().translationProviderValue()
+-		| rpl::map(getIndex)
+-		| rpl::map([=](int val) { return availableOptions[val].second; });
+-
+-	const auto controller = builder.controller();
+-	const auto button = builder.addButton({
+-		.id = u"starkgram/translationProvider"_q,
+-		.title = tr::starkgram_TranslationProvider(),
+-		.st = &st::settingsButtonNoIcon,
+-		.label = std::move(currentVal),
+-		.onClick = [=] {
+-			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+-				const auto save = [=](int index) {
+-					const auto option = availableOptions[index].first;
+-					StarkgramSettings::getInstance().setTranslationProvider(option);
+-
+-					if constexpr (Platform::IsMac()) {
+-						if (option == TranslationProvider::Native) {
+-							controller->showToast(Ui::Toast::Config{
+-								.text = tr::lng_translate_settings_use_platform_mac_about(
+-									tr::now,
+-									tr::rich),
+-								.duration = kNativeTranslateAboutDuration,
+-							});
+-						}
+-					}
+-				};
+-				SingleChoiceBox(box, {
+-					.title = tr::starkgram_TranslationProvider(),
+-					.options = optionLabels,
+-					.initialSelection = getIndex(
+-						settings->translationProvider()),
+-					.callback = save,
+-				});
+-			}));
+-		},
+-	});
+-	if (button) {
+-		starkgram.addBetaBadge(button);
+-	}
+-}
+-
+-void BuildShowPeerId
++void BuildTranslator(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
++	builder.addSubsectionTitle(tr::lng_context_translate());
++	builder.addButton({
++		.id = u"starkgram/translationProvider"_q,
++		.title = tr::starkgram_TranslationProvider(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowTranslationServiceConfig(builder.container()); },
++	});
++}
+ 
+ void BuildShowPeerId
+@@ -130,42 +130,10 @@
+-void BuildShowPeerId(SectionBuilder &builder) {
+-	const auto settings = &StarkgramSettings::getInstance();
+-
+-	const auto options = std::vector{
+-		tr::starkgram_SettingsShowID_Hide(tr::now),
+-		u"Telegram API"_q,
+-		u"Bot API"_q,
+-	};
+-
+-	auto currentVal = StarkgramSettings::getInstance().showPeerIdValue()
+-		| rpl::map([=](PeerIdDisplay val) {
+-			return OptionAt(options, static_cast<int>(val));
+-		});
+-
+-	const auto controller = builder.controller();
+-	builder.addButton({
+-		.id = u"starkgram/showPeerId"_q,
+-		.altIds = { u"starkgram/showIdAndDc"_q },
+-		.title = tr::starkgram_SettingsShowID(),
+-		.st = &st::settingsButtonNoIcon,
+-		.label = std::move(currentVal),
+-		.onClick = [=] {
+-			controller->show(Box(
+-				[=](not_null<Ui::GenericBox*> box) {
+-					const auto save = [=](int index) {
+-						StarkgramSettings::getInstance().setShowPeerId(
+-							static_cast<PeerIdDisplay>(index));
+-					};
+-					SingleChoiceBox(box, {
+-						.title = tr::starkgram_SettingsShowID(),
+-						.options = options,
+-						.initialSelection = static_cast<int>(settings->showPeerId()),
+-						.callback = save,
+-					});
+-				}));
+-		},
+-	});
+-}
+-
+-void BuildQoLToggles
++void BuildShowPeerId(SectionBuilder &builder) {
++	builder.addButton({
++		.id = u"starkgram/showPeerId"_q,
++		.title = tr::starkgram_SettingsShowID(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowPeerIdConfig(builder.container()); },
++	});
++}
+ 
+ void BuildQoLToggles
+@@ -200,17 +200,6 @@
+-	starkgram.addCollapsibleToggle({
+-		.id = u"starkgram/similarChannels"_q,
+-		.title = tr::starkgram_DisableSimilarChannels(),
+-		.checkboxes = {
+-			NestedEntry{
+-				tr::starkgram_CollapseSimilarChannels(tr::now),
+-				[] { return StarkgramSettings::getInstance().collapseSimilarChannels(); },
+-				[](bool v) { StarkgramSettings::getInstance().setCollapseSimilarChannels(v); }
+-			},
+-			NestedEntry{
+-				tr::starkgram_HideSimilarChannelsTab(tr::now),
+-				[] { return StarkgramSettings::getInstance().hideSimilarChannels(); },
+-				[](bool v) { StarkgramSettings::getInstance().setHideSimilarChannels(v); }
+-			}
+-		},
+-		.toggledWhenAll = true,
+-	});
++	builder.addButton({
++		.id = u"starkgram/similarChannels"_q,
++		.title = tr::starkgram_DisableSimilarChannels(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowSimilarChannelsConfig(builder.container()); },
++	});
+@@ -200,27 +200,6 @@
+-	starkgram.addCollapsibleToggle({
+-		.id = u"starkgram/confirmations"_q,
+-		.title = tr::starkgram_ConfirmationsTitle(),
+-		.checkboxes = {
+-			NestedEntry{
+-				tr::starkgram_StickerConfirmation(tr::now),
+-				[] { return StarkgramSettings::getInstance().stickerConfirmation(); },
+-				[](bool v) { StarkgramSettings::getInstance().setStickerConfirmation(v); }
+-			},
+-			NestedEntry{
+-				tr::starkgram_GIFConfirmation(tr::now),
+-				[] { return StarkgramSettings::getInstance().gifConfirmation(); },
+-				[](bool v) { StarkgramSettings::getInstance().setGifConfirmation(v); }
+-			},
+-			NestedEntry{
+-				tr::starkgram_VoiceConfirmation(tr::now),
+-				[] { return StarkgramSettings::getInstance().voiceConfirmation(); },
+-				[](bool v) { StarkgramSettings::getInstance().setVoiceConfirmation(v); }
+-			},
+-			NestedEntry{
+-				tr::starkgram_RoundConfirmation(tr::now),
+-				[] { return StarkgramSettings::getInstance().roundConfirmation(); },
+-				[](bool v) { StarkgramSettings::getInstance().setRoundConfirmation(v); }
+-			}
+-		},
+-		.toggledWhenAll = false,
+-	});
++	builder.addButton({
++		.id = u"starkgram/confirmations"_q,
++		.title = tr::starkgram_ConfirmationsTitle(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowConfirmationsConfig(builder.container()); },
++	});
+@@ -200,17 +200,6 @@
+-	starkgram.addCollapsibleToggle({
+-		.id = u"starkgram/biggerWindow"_q,
+-		.title = tr::starkgram_SettingsBiggerWindow(),
+-		.checkboxes = {
+-			NestedEntry{
+-				tr::starkgram_SettingsIncreaseWebviewHeight(tr::now),
+-				[] { return StarkgramSettings::getInstance().increaseWebviewHeight(); },
+-				[](bool v) { StarkgramSettings::getInstance().setIncreaseWebviewHeight(v); }
+-			},
+-			NestedEntry{
+-				tr::starkgram_SettingsIncreaseWebviewWidth(tr::now),
+-				[] { return StarkgramSettings::getInstance().increaseWebviewWidth(); },
+-				[](bool v) { StarkgramSettings::getInstance().setIncreaseWebviewWidth(v); }
+-			}
+-		},
+-		.toggledWhenAll = false,
+-	});
++	builder.addButton({
++		.id = u"starkgram/biggerWindow"_q,
++		.title = tr::starkgram_SettingsBiggerWindow(),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowWebviewWindowConfig(builder.container()); },
++	});
+@@ -215,3 +215,3 @@
+ 		.id = u"starkgram/filterZalgo"_q,
+ 		.title = tr::starkgram_FilterZalgo(),
+-		.st = &st::settingsButtonNoIcon,
++		.st = &st::starkgramSettingsButtonNoIcon,
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
+@@ -470,4 +470,4 @@
+ 			const auto markReadButton = AddButtonWithIcon(
+ 				container,
+ 				tr::starkgram_MarkReadAfterAction(),
+-				st::settingsButtonNoIcon);
++				st::starkgramSettingsButtonNoIcon);
+@@ -470,4 +470,4 @@
+ 			const auto scheduleButton = AddButtonWithIcon(
+ 				container,
+ 				tr::starkgram_UseScheduledMessages(),
+-				st::settingsButtonNoIcon);
++				st::starkgramSettingsButtonNoIcon);
+@@ -470,4 +470,4 @@
+ 			const auto suggestGhostModeButton = AddButtonWithIcon(
+ 				container,
+ 				tr::starkgram_SuggestGhostModeBeforeViewingStory(),
+-				st::settingsButtonNoIcon);
++				st::starkgramSettingsButtonNoIcon);
+@@ -540,42 +540,16 @@
+-			AddSkip(container);
+-			const auto silentOptions = std::vector<QString>{
+-				tr::starkgram_SendWithoutSoundByDefaultNever(tr::now),
+-				tr::starkgram_SendWithoutSoundByDefaultInGhostMode(tr::now),
+-				tr::starkgram_SendWithoutSoundByDefaultAlways(tr::now),
+-			};
+-			auto silentOptionText = state->selectedUserId.value(
+-			) | rpl::map([=](uint64 id) {
+-				return StarkgramSettings::ghost(id).sendWithoutSoundValue(
+-				) | rpl::map([=](SendWithoutSoundOption value) {
+-					return OptionAt(silentOptions, static_cast<int>(value));
+-				});
+-			}) | rpl::flatten_latest();
+-			const auto silentButton = AddButtonWithLabel(
+-				container,
+-				tr::starkgram_SendWithoutSoundByDefault(),
+-				std::move(silentOptionText),
+-				st::settingsButtonNoIcon);
+-			if (wctx.highlights) {
+-				wctx.highlights->push_back(std::make_pair(
+-					u"starkgram/sendWithoutSound"_q,
+-					HighlightEntry{ silentButton.get(), {} }));
+-			}
+-			silentButton->addClickHandler([=] {
+-				controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+-					const auto save = [=](int index) {
+-						StarkgramSettings::ghost(state->selectedUserId.current()
+-						).setSendWithoutSound(
+-							static_cast<SendWithoutSoundOption>(index));
+-					};
+-					SingleChoiceBox(box, {
+-						.title = tr::starkgram_SendWithoutSoundByDefault(),
+-						.options = silentOptions,
+-						.initialSelection = static_cast<int>(
+-							StarkgramSettings::ghost(state->selectedUserId.current()
+-							).sendWithoutSound()),
+-						.callback = save,
+-					});
+-				}));
+-			});
+-			AddSkip(container);
+-			AddDividerText(container, tr::starkgram_SendWithoutSoundByDefaultDescription());
++			AddSkip(container);
++			const auto silentButton = AddButtonWithIcon(
++				container,
++				tr::starkgram_SendWithoutSoundByDefault(),
++				st::starkgramSettingsButtonNoIcon);
++			if (wctx.highlights) {
++				wctx.highlights->push_back(std::make_pair(
++					u"starkgram/sendWithoutSound"_q,
++					HighlightEntry{ silentButton.get(), {} }));
++			}
++			silentButton->addClickHandler([=] {
++				Starkgram::ShowSendWithoutSoundConfig(
++					container.get(), state->selectedUserId.current());
++			});
++			AddSkip(container);
++			AddDividerText(container, tr::starkgram_SendWithoutSoundByDefaultDescription());
+@@ -690,51 +690,9 @@
+ 	starkgram.addSectionDivider();
+ 
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/saveForBots"_q,
+-		.title = tr::starkgram_MessageSavingSaveForBots(),
+-		.getter = &StarkgramSettings::saveForBots,
+-		.setter = &StarkgramSettings::setSaveForBots,
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/savePrivateChats"_q,
+-		.title = rpl::single(u"Salva da chat private / Save from private chats"_q),
+-		.getter = &StarkgramSettings::savePrivateChats,
+-		.setter = &StarkgramSettings::setSavePrivateChats,
+-		.keywords = { u"starkgram"_q, u"deleted"_q, u"edited"_q },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/saveGroups"_q,
+-		.title = rpl::single(u"Salva da gruppi / Save from groups"_q),
+-		.getter = &StarkgramSettings::saveGroups,
+-		.setter = &StarkgramSettings::setSaveGroups,
+-		.keywords = { u"starkgram"_q, u"deleted"_q, u"edited"_q },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/saveSupergroups"_q,
+-		.title = rpl::single(u"Salva da supergruppi / Save from supergroups"_q),
+-		.getter = &StarkgramSettings::saveSupergroups,
+-		.setter = &StarkgramSettings::setSaveSupergroups,
+-		.keywords = { u"starkgram"_q, u"deleted"_q, u"edited"_q },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/saveChannels"_q,
+-		.title = rpl::single(u"Salva da canali / Save from channels"_q),
+-		.getter = &StarkgramSettings::saveChannels,
+-		.setter = &StarkgramSettings::setSaveChannels,
+-		.keywords = { u"starkgram"_q, u"deleted"_q, u"edited"_q },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/saveBlockedUsers"_q,
+-		.title = rpl::single(u"Salva da utenti bloccati / Save from blocked users"_q),
+-		.getter = &StarkgramSettings::saveBlockedUsers,
+-		.setter = &StarkgramSettings::setSaveBlockedUsers,
+-		.keywords = { u"starkgram"_q, u"deleted"_q, u"edited"_q },
+-	});
+-	starkgram.addSettingToggle({
+-		.id = u"starkgram/saveOwnMessages"_q,
+-		.title = rpl::single(u"Salva propri messaggi / Save own messages"_q),
+-		.getter = &StarkgramSettings::saveOwnMessages,
+-		.setter = &StarkgramSettings::setSaveOwnMessages,
+-		.keywords = { u"starkgram"_q, u"deleted"_q, u"edited"_q },
+-	});
++	builder.addButton({
++		.id = u"starkgram/saveCategories"_q,
++		.title = rpl::single(Starkgram::Tr(u"save_categories"_q)),
++		.st = &st::starkgramSettingsButtonNoIcon,
++		.onClick = [=] { Starkgram::ShowSaveCategoriesConfig(builder.container()); },
++	});
+ }
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram_utils.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram_utils.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram_utils.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram_utils.cpp
+@@ -165,4 +165,4 @@
+ 	const auto button = container->add(object_ptr<Ui::SettingsButton>(
+ 		container,
+ 		nullptr,
+-		st::settingsButtonNoIcon));
++		st::starkgramSettingsButtonNoIcon));
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp b/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp
+@@ -160,2 +160,3 @@
+ 				std::move(args.boxTitle),
+-				icon.icon ? st::settingsButton : st::settingsButtonNoIcon,
++				icon.icon ? st::starkgramSettingsButton
++					: st::starkgramSettingsButtonNoIcon,

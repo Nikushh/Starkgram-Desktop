@@ -109,6 +109,20 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       Limiti: anteprima si apre nel player di sistema; invio
       come documento .webm starkgram-audio-sticker.webm.
       Non compilata/provata su Windows/Linux.
+- [~] Patch 0011: audit impostazioni — funzioni complesse e righe
+      valore cycle-on-tap sostituite da pagine dedicate ordinate
+      (anteprima, righe/slider/opzioni, reset): reazioni, menu
+      contestuale, campo messaggio, menu laterale, categorie
+      salvataggio, canali simili, conferme, webview, dimensione
+      messaggi, pulsante canale, servizio traduzione, autodistruzione,
+      ID peer, invio senza suono, icona app, angoli avatar; slider
+      opacità/contorno solo nella pagina eliminati (con reset, come
+      modifiche/vetro/badge); toggle semplici restano inline;
+      etichette intere con wrap, nessun valore a destra troncato;
+      switch rossi red/gold anche su toggle diretti/filtri/ghost/
+      collapsible; sezioni ordinate; pagina Font con import per
+      primo, anteprima e reset, preset dopo; 77 nuove chiavi it/en/ru.
+      Non compilata/provata su Windows/Linux.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa
