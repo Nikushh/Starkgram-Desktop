@@ -183,6 +183,25 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       Emoji UI 🎧/📁/👁/🔥 rimosse (♪/▸/◐/testo); marker bio e
       sticker riconosciuti ma non mostrati; preset marchio
       eliminati scelti dall'utente invariati.
+- [~] Patch 0022: menu header chat (pulsante … vicino a
+      foto/nome, canale/gruppo/privata/bot) in stile Leadgram:
+      righe icona outline + testo a sinistra in ordine Leadgram
+      (archivia/ripristina con stato reale, copia ID chat, cerca,
+      silenzia/riattiva con stato reale, apri profilo, invia un
+      regalo, traduzione, segna come letto), poi sottomenu
+      Starkgram e TUTTE le azioni già presenti (topic, vai
+      all'inizio, canale collegato, gestione, storie, boost,
+      sondaggio, todo, sfondo, discussione, esporta, segnala,
+      cancella, elimina miei messaggi, elimina/esci) senza
+      perderne nessuna; separatore + Personalizza menu in fondo
+      (anche nel menu profilo), dialog esistente funzionante con
+      nuova riga Cerca on/off; etichette it/en/ru, icone
+      st::menuIcon* esistenti, niente emoji. Voci con funzione
+      non attiva (regalo, traduzione) restano nascoste dai loro
+      guard reali; Ghost è globale per account (drawer/
+      impostazioni), nessuna riga per-chat finta; traccia online
+      non esiste su desktop, non aggiunta. Non compilata/provata
+      su Windows/Linux.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa

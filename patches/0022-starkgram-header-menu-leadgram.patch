@@ -1,0 +1,158 @@
+diff --git a/Telegram/SourceFiles/window/window_peer_menu.cpp b/Telegram/SourceFiles/window/window_peer_menu.cpp
+--- a/Telegram/SourceFiles/window/window_peer_menu.cpp
++++ b/Telegram/SourceFiles/window/window_peer_menu.cpp
+@@ -148,11 +148,15 @@
+ 
+ // Starkgram includes
+ #include "starkgram/features/forward/starkgram_forward.h"
++#include "starkgram/starkgram.h"
+ #include "starkgram/starkgram_settings.h"
+ #include "starkgram/ui/context_menu/context_menu.h"
+ #include "starkgram/utils/qt_key_modifiers_extended.h"
+ #include "starkgram/utils/telegram_helpers.h"
+ #include "styles/style_starkgram_icons.h"
++
++#include <QClipboard>
++#include <QGuiApplication>
+ 
+ 
+ namespace Window {
+@@ -370,6 +374,10 @@
+ 	void addBoostChat();
+ 	void addToggleFee();
+ 	void addSetPersonalChannel();
++	void addCopyChatId();
++	void addSearchInChat();
++	void addMarkRead();
++	void addCustomizeMenuFooter();
+ 
+ 	[[nodiscard]] bool skipCreateActions() const;
+ 	[[nodiscard]] SendMenu::Details createSendMenuDetails() const;
+@@ -2061,11 +2069,77 @@
+ 	addToggleFolder();
+ }
+ 
++void Filler::addCopyChatId() {
++	if (!StarkgramSettings::getInstance()
++			.menuActionVisible(u"copy_chat_id"_q)
++		|| !_peer) {
++		return;
++	}
++	const auto peer = _peer;
++	_addAction(Starkgram::Tr(u"menu_copy_chat_id"_q), [=] {
++		QGuiApplication::clipboard()->setText(
++			QString::number(getDialogIdFromPeer(peer)));
++	}, &st::menuIconCopy);
++}
++
++void Filler::addSearchInChat() {
++	if (!StarkgramSettings::getInstance()
++			.menuActionVisible(u"search"_q)) {
++		return;
++	}
++	const auto history = _request.key.history();
++	if (!history) {
++		return;
++	}
++	const auto controller = _controller;
++	_addAction(Starkgram::Tr(u"menu_search"_q), [=] {
++		controller->searchInChat(history);
++	}, &st::menuIconSearch);
++}
++
++void Filler::addMarkRead() {
++	if (!StarkgramSettings::getInstance()
++			.menuActionVisible(u"mark_read"_q)
++		|| !_peer) {
++		return;
++	}
++	const auto peer = _peer;
++	const auto controller = _controller;
++	_addAction(Starkgram::Tr(u"menu_mark_read"_q), [=] {
++		auto &data = controller->session().data();
++		data.histories().readInbox(data.history(peer));
++	}, &st::menuIconMarkRead);
++}
++
++void Filler::addCustomizeMenuFooter() {
++	_addAction(PeerMenuCallback::Args{ .isSeparator = true });
++	const auto controller = _controller;
++	_addAction(Starkgram::Tr(u"customize_menu"_q), [=] {
++		base::call_delayed(
++			st::defaultPopupMenu.showDuration,
++			[=] {
++				Starkgram::ShowMenuCustomization(
++					controller->widget());
++			});
++	}, &st::menuIconCustomize);
++}
++
+ void Filler::fillHistoryActions() {
+-	addToggleMuteSubmenu(true);
++	// Leadgram-style header rows first (icon + text, left aligned by
++	// the popup menu style); every Starkgram/Telegram action that was
++	// already here stays below, nothing is dropped. Rows whose
++	// feature is not enabled (gift, translation, archive, ...) keep
++	// their existing guards and simply do not appear.
++	addToggleArchive();
++	addCopyChatId();
++	addSearchInChat();
++	addToggleMuteSubmenu(false);
++	addInfo();
++	addSendGift();
++	addTranslate();
++	addMarkRead();
+ 	StarkgramUi::AddStarkgramActions(_peer, _thread, _controller, _addAction);
+ 	addCreateTopic();
+-	addInfo();
+ 	StarkgramUi::AddJumpToBeginningAction(_peer, _thread, _controller, _addAction);
+ 	StarkgramUi::AddOpenChannelAction(_peer, _controller, _addAction);
+ 	addViewAsTopics();
+@@ -2082,12 +2156,12 @@
+ 	addViewDiscussion();
+ 	addDirectMessages();
+ 	addExportChat();
+-	addTranslate();
+ 	addReport();
+ 	addClearHistory();
+ 	StarkgramUi::AddDeleteOwnMessagesAction(_peer, _topic, _controller, _addAction);
+ 	addDeleteChat();
+ 	addLeaveChat();
++	addCustomizeMenuFooter();
+ }
+ 
+ void Filler::fillProfileActions() {
+@@ -2122,6 +2196,7 @@
+ 	addLeaveChat();
+ 	addDeleteContact();
+ 	addDeleteTopic();
++	addCustomizeMenuFooter();
+ }
+ 
+ void Filler::fillRepliesActions() {
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -166,12 +166,13 @@
+ 	{"exclude_bots","Bot","Bots","Боты"},
+ 	{"exclusions_note","Le chat escluse eliminano/modificano normalmente, senza copia salvata. Le segrete non sono mai salvate.","Excluded chats delete/edit normally with no saved copy. Secret chats are never saved.","Исключённые чаты удаляют/изменяют обычно, без копии. Секретные никогда не сохраняются."},
+ 	{"old_text_fade","Sbiadimento testo precedente","Previous text fade","Затухание предыдущего текста"},
+-	{"show_menu_button","Mostra pulsante menu Starkgram","Show Starkgram menu button","Показывать кнопку меню Starkgram"},
++	{"show_menu_button","Mostra sottomenu Starkgram nel menu chat","Show Starkgram submenu in chat menu","Показывать подменю Starkgram в меню чата"},
+ 	{"menu_stark_actions","Azioni Starkgram","Starkgram actions","Действия Starkgram"},
+ 	{"menu_telegram_actions","Azioni Telegram","Telegram actions","Действия Telegram"},
+ 	{"menu_profile_actions","Azioni del profilo","Profile actions","Действия профиля"},
+ 	{"menu_stark_submenu","Sottomenu Starkgram","Starkgram submenu","Подменю Starkgram"},
+ 	{"menu_copy_chat_id","Copia ID chat","Copy chat ID","Копировать ID чата"},
++	{"menu_search","Cerca","Search","Поиск"},
+ 	{"menu_mark_read","Segna come letto","Mark as read","Отметить прочитанным"},
+ 	{"menu_jump_beginning","Vai all'inizio","Jump to beginning","К началу"},
+ 	{"menu_open_channel","Apri canale collegato","Open linked channel","Открыть связанный канал"},
+@@ -2276,6 +2277,7 @@
+ 		{ u"archive"_q, u"menu_archive"_q },
+ 		{ u"mark_unread"_q, u"menu_mark_unread"_q },
+ 		{ u"info"_q, u"menu_open_profile"_q },
++		{ u"search"_q, u"menu_search"_q },
+ 		{ u"clear_history"_q, u"menu_clear_history"_q },
+ 		{ u"delete_chat"_q, u"menu_delete_chat"_q },
+ 		{ u"leave_chat"_q, u"menu_leave_chat"_q },
