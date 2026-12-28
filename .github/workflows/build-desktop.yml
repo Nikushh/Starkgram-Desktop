@@ -110,6 +110,18 @@ jobs:
           if (-not $vs) { throw "Visual Studio with VC tools not found" }
           Write-Host "Visual Studio: $vs"
           $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          # Run #11 breakpad: VS 2026 runners ship the 14.44 (v143) compiler
+          # without its ATL (atlbase.h). Install it before vcvars runs so
+          # that INCLUDE/LIB pick up atlmfc.
+          $tools = Join-Path $vs "VC\Tools\MSVC"
+          $v143 = Get-ChildItem $tools -Directory -Filter "14.44*" -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+          if ($v143 -and -not (Test-Path (Join-Path $v143.FullName "atlmfc\include\atlbase.h"))) {
+            $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+            $p = Start-Process $setup -Wait -PassThru -ArgumentList "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL --quiet --norestart"
+            if ($p.ExitCode -notin 0, 3010) { throw "ATL install failed: exit $($p.ExitCode)" }
+            $atlHeader = Get-ChildItem $tools -Directory -Filter "14.44*" | Where-Object { Test-Path (Join-Path $_.FullName "atlmfc\include\atlbase.h") }
+            if (-not $atlHeader) { throw "atlbase.h still missing for toolset 14.44 after install" }
+          }
           $arg = ""
           $msvc = Join-Path $vs "VC\Tools\MSVC"
           if (Get-ChildItem $msvc -Directory -Filter "14.44*" -ErrorAction SilentlyContinue) { $arg = "-vcvars_ver=14.44" }
@@ -173,12 +185,23 @@ jobs:
       - name: Expose GitHub runtime for BuildKit GHA cache (Linux)
         if: matrix.platform == 'linux'
         uses: crazy-max/ghaction-github-runtime@v3
-      - name: Restore libraries checkpoint
+      # actions/cache matches an archive only if the path list is identical
+      # to the one used by save, hence one restore step per platform.
+      - name: Restore libraries checkpoint (Windows)
+        if: matrix.platform == 'windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-${{ matrix.platform }}-
+            starkgram2-${{ matrix.platform }}-
+            starkgram-${{ matrix.platform }}-
+      - name: Restore libraries checkpoint (Linux)
+        if: matrix.platform == 'linux'
         uses: actions/cache/restore@v4
         with:
           path: |
-            ${{ runner.temp }}/Libraries
-            ${{ runner.temp }}/starkgram-desktop-src/out
             ~/.cache/pip
             ~/.cache/pypoetry
           key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
@@ -339,6 +362,18 @@ jobs:
           if (-not $vs) { throw "Visual Studio with VC tools not found" }
           Write-Host "Visual Studio: $vs"
           $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          # Run #11 breakpad: VS 2026 runners ship the 14.44 (v143) compiler
+          # without its ATL (atlbase.h). Install it before vcvars runs so
+          # that INCLUDE/LIB pick up atlmfc.
+          $tools = Join-Path $vs "VC\Tools\MSVC"
+          $v143 = Get-ChildItem $tools -Directory -Filter "14.44*" -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+          if ($v143 -and -not (Test-Path (Join-Path $v143.FullName "atlmfc\include\atlbase.h"))) {
+            $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+            $p = Start-Process $setup -Wait -PassThru -ArgumentList "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL --quiet --norestart"
+            if ($p.ExitCode -notin 0, 3010) { throw "ATL install failed: exit $($p.ExitCode)" }
+            $atlHeader = Get-ChildItem $tools -Directory -Filter "14.44*" | Where-Object { Test-Path (Join-Path $_.FullName "atlmfc\include\atlbase.h") }
+            if (-not $atlHeader) { throw "atlbase.h still missing for toolset 14.44 after install" }
+          }
           $arg = ""
           $msvc = Join-Path $vs "VC\Tools\MSVC"
           if (Get-ChildItem $msvc -Directory -Filter "14.44*" -ErrorAction SilentlyContinue) { $arg = "-vcvars_ver=14.44" }
@@ -402,12 +437,23 @@ jobs:
       - name: Expose GitHub runtime for BuildKit GHA cache (Linux)
         if: matrix.platform == 'linux'
         uses: crazy-max/ghaction-github-runtime@v3
-      - name: Restore libraries checkpoint
+      # actions/cache matches an archive only if the path list is identical
+      # to the one used by save, hence one restore step per platform.
+      - name: Restore libraries checkpoint (Windows)
+        if: matrix.platform == 'windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-${{ matrix.platform }}-
+            starkgram2-${{ matrix.platform }}-
+            starkgram-${{ matrix.platform }}-
+      - name: Restore libraries checkpoint (Linux)
+        if: matrix.platform == 'linux'
         uses: actions/cache/restore@v4
         with:
           path: |
-            ${{ runner.temp }}/Libraries
-            ${{ runner.temp }}/starkgram-desktop-src/out
             ~/.cache/pip
             ~/.cache/pypoetry
           key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
