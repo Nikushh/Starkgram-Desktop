@@ -1,0 +1,216 @@
+diff --git a/Telegram/SourceFiles/intro/intro.style b/Telegram/SourceFiles/intro/intro.style
+index 71185a536..9a964d4ee 100644
+--- a/Telegram/SourceFiles/intro/intro.style
++++ b/Telegram/SourceFiles/intro/intro.style
+@@ -68,6 +68,8 @@ introFooter: FlatLabel(defaultFlatLabel) {
+ 	}
+ }
+ introCoverStarkgramLogoSkip: 16px;
++introStarkEmblemSize: 52px;
++introStarkEmblemBottomSkip: 24px;
+ introDescriptionTop: 34px;
+ 
+ introLink: defaultLinkButton;
+diff --git a/Telegram/SourceFiles/intro/intro_qr.cpp b/Telegram/SourceFiles/intro/intro_qr.cpp
+index 8b9712436..a59ccb418 100644
+--- a/Telegram/SourceFiles/intro/intro_qr.cpp
++++ b/Telegram/SourceFiles/intro/intro_qr.cpp
+@@ -63,7 +63,7 @@ namespace {
+ }
+ 
+ [[nodiscard]] QColor QrActiveColor() {
+-	return QColor(0x40, 0xA7, 0xE3); // Default windowBgActive.
++	return QColor(0xC1, 0x27, 0x2D); // Starkgram red.
+ }
+ 
+ [[nodiscard]] not_null<Ui::RpWidget*> PrepareQrWidget(
+@@ -584,6 +584,9 @@ QImage TelegramLogoImage() {
+ 		p.setBrush(QrActiveColor());
+ 		p.setPen(Qt::NoPen);
+ 		p.drawEllipse(QRect(QPoint(), size));
++		p.setBrush(Qt::NoBrush);
++		p.setPen(QPen(QColor(0xE8, 0xB3, 0x3C), 2.));
++		p.drawEllipse(QRect(QPoint(1, 1), size - QSize(2, 2)));
+ 		st::introQrPlane.paintInCenter(p, QRect(QPoint(), size));
+ 	}
+ 	return result;
+diff --git a/Telegram/SourceFiles/intro/intro_step.cpp b/Telegram/SourceFiles/intro/intro_step.cpp
+index 8001043d6..f76f80f0c 100644
+--- a/Telegram/SourceFiles/intro/intro_step.cpp
++++ b/Telegram/SourceFiles/intro/intro_step.cpp
+@@ -271,6 +271,74 @@ void Step::createSession(
+ void Step::paintEvent(QPaintEvent *e) {
+ 	auto p = QPainter(this);
+ 	paintAnimated(p, e->rect());
++	// WHY: no login step uses the cover, so the emblem painted only
++	// there never showed; paint it above the content on every step.
++	if (!hasCover() && starkEmblemRect().intersects(e->rect())) {
++		const auto radius = st::introStarkEmblemSize / 2.;
++		paintStarkEmblem(p, QPointF(
++			width() / 2.,
++			contentTop() - st::introStarkEmblemBottomSkip - radius),
++			radius);
++	}
++}
++
++void Step::showEvent(QShowEvent *e) {
++	Ui::RpWidget::showEvent(e);
++	update(starkEmblemRect());
++}
++
++void Step::hideEvent(QHideEvent *e) {
++	_starkIntroAnimation.stop();
++	Ui::RpWidget::hideEvent(e);
++}
++
++bool Step::event(QEvent *e) {
++	if (e->type() == QEvent::WindowStateChange) {
++		if (window()->windowState() & Qt::WindowMinimized) {
++			_starkIntroAnimation.stop();
++		} else {
++			update(starkEmblemRect());
++		}
++	}
++	return Ui::RpWidget::event(e);
++}
++
++QRect Step::starkEmblemRect() const {
++	const auto radius = hasCover()
++		? (st::introCoverIcon.height() / 2.)
++		: (st::introStarkEmblemSize / 2.);
++	const auto centerY = hasCover()
++		? (st::introCoverIconTop + radius
++			- st::introCoverStarkgramLogoSkip)
++		: (contentTop() - st::introStarkEmblemBottomSkip - radius);
++	const auto side = int(radius * 2) + 8;
++	return QRect(
++		int(width() / 2. - radius) - 4,
++		int(centerY - radius) - 4,
++		side,
++		side);
++}
++
++void Step::ensureStarkIntroAnimation() {
++	if (anim::Disabled()
++		|| _starkIntroAnimation.animating()
++		|| !isVisible()
++		|| (window()->windowState() & Qt::WindowMinimized)) {
++		return;
++	}
++	_starkIntroAnimation.start(
++		[this] {
++			if (!isVisible()
++				|| (window()->windowState() & Qt::WindowMinimized)) {
++				_starkIntroAnimation.stop();
++				return;
++			}
++			update(starkEmblemRect());
++		},
++		0.,
++		1.,
++		3600,
++		anim::linear);
+ }
+ 
+ void Step::resizeEvent(QResizeEvent *e) {
+@@ -478,38 +546,32 @@ void Step::paintCover(QPainter &p, int top) {
+ 	st::introCoverRight.paint(p, width() - right - st::introCoverRight.width(), coverHeight - st::introCoverRight.height(), width());
+ 
+ 	auto planeTop = top + st::introCoverIconTop;
+-	// Starkgram animated emblem, drawn in code (no copied assets):
+-	// gold reactor rings rotating around a red core, paper plane bobbing.
+-	// Reduced motion: anim::Disabled() keeps a static emblem.
+-	if (!anim::Disabled() && !_starkIntroAnimation.animating()) {
+-		_starkIntroAnimation.start(
+-			[=] { update(); },
+-			0.,
+-			1.,
+-			2600,
+-			anim::linear);
+-	}
++	const auto radius = st::introCoverIcon.height() / 2.;
++	paintStarkEmblem(p, QPointF(
++		width() / 2.,
++		planeTop + radius - st::introCoverStarkgramLogoSkip),
++		radius);
++}
++
++void Step::paintStarkEmblem(QPainter &p, QPointF center, float64 radius) {
++	// Starkgram emblem drawn in code: gold rings around a red core.
++	ensureStarkIntroAnimation();
+ 	const auto phase = anim::Disabled()
+ 		? 0.
+ 		: _starkIntroAnimation.value(0.);
+-	const auto center = QPointF(
+-		width() / 2.,
+-		planeTop + st::introCoverIcon.height() / 2.
+-			- st::introCoverStarkgramLogoSkip);
+-	const auto radius = st::introCoverIcon.height() / 2.;
+ 	const auto gold = QColor(0xE8, 0xB3, 0x3C);
+ 	const auto red = QColor(0xC1, 0x27, 0x2D);
+ 	auto hq = PainterHighQualityEnabler(p);
+ 	p.save();
+ 	p.translate(center);
+ 	// Outer gold ring.
+-	p.setPen(QPen(gold, 3.));
++	p.setPen(QPen(gold, std::max(2., radius * 0.06)));
+ 	p.setBrush(Qt::NoBrush);
+ 	p.drawEllipse(QPointF(0, 0), radius, radius);
+ 	// Rotating red arc segments.
+ 	p.save();
+ 	p.rotate(phase * 360.);
+-	p.setPen(QPen(red, 5., Qt::SolidLine, Qt::RoundCap));
++	p.setPen(QPen(red, std::max(2.5, radius * 0.1), Qt::SolidLine, Qt::RoundCap));
+ 	for (auto i = 0; i != 3; ++i) {
+ 		p.drawArc(
+ 			QRectF(-radius * 0.78, -radius * 0.78,
+@@ -521,7 +583,7 @@ void Step::paintCover(QPainter &p, int top) {
+ 	// Counter-rotating gold dashes.
+ 	p.save();
+ 	p.rotate(-phase * 180.);
+-	p.setPen(QPen(gold, 2.));
++	p.setPen(QPen(gold, std::max(1.5, radius * 0.045)));
+ 	for (auto i = 0; i != 6; ++i) {
+ 		const auto angle = i * 3.141592653589793 / 3.;
+ 		p.drawLine(
+@@ -549,7 +611,7 @@ void Step::paintCover(QPainter &p, int top) {
+ 		<< QPointF(-radius * 0.04, radius * 0.48)
+ 		<< QPointF(radius * 0.14, radius * 0.20)
+ 		<< QPointF(radius * 0.52, -radius * 0.34);
+-	p.setPen(QPen(gold, 2., Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++	p.setPen(QPen(gold, std::max(1.5, radius * 0.045), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+ 	p.setBrush(QColor(0xFF, 0xF3, 0xD6));
+ 	p.drawPolygon(plane);
+ 	p.restore();
+@@ -725,6 +787,7 @@ void Step::cancelled() {
+ }
+ 
+ void Step::finished() {
++	_starkIntroAnimation.stop();
+ 	hide();
+ }
+ 
+diff --git a/Telegram/SourceFiles/intro/intro_step.h b/Telegram/SourceFiles/intro/intro_step.h
+index f07347613..a754a372c 100644
+--- a/Telegram/SourceFiles/intro/intro_step.h
++++ b/Telegram/SourceFiles/intro/intro_step.h
+@@ -109,6 +109,9 @@ public:
+ protected:
+ 	void paintEvent(QPaintEvent *e) override;
+ 	void resizeEvent(QResizeEvent *e) override;
++	void showEvent(QShowEvent *e) override;
++	void hideEvent(QHideEvent *e) override;
++	bool event(QEvent *e) override;
+ 
+ 	void setTitleText(rpl::producer<QString> titleText);
+ 	void setDescriptionText(v::text::data &&descriptionText);
+@@ -200,6 +203,9 @@ private:
+ 
+ 	void prepareCoverMask();
+ 	void paintCover(QPainter &p, int top);
++	[[nodiscard]] QRect starkEmblemRect() const;
++	void ensureStarkIntroAnimation();
++	void paintStarkEmblem(QPainter &p, QPointF center, float64 radius);
+ 
+ 	const not_null<Main::Account*> _account;
+ 	const not_null<Data*> _data;
