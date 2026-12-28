@@ -1,7 +1,8 @@
 diff --git a/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp b/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
+index ca86539..1348145 100644
 --- a/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
 +++ b/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
-@@ -412,3 +412,13 @@
+@@ -412,6 +412,16 @@ bool TopBarWidget::createMenu(
  		withIcons
  			? st::popupMenuExpandedSeparator
  			: st::defaultPopupMenu);
@@ -15,15 +16,41 @@ diff --git a/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp b
 +			0.82,
 +			0.97));
 +	}
+ 	_menu->setDestroyedCallback([
+ 			weak = base::make_weak(this),
+ 			menu = _menu.get()] {
+diff --git a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
+index 0d39217..3c5ce32 100644
+--- a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
+@@ -391,7 +391,13 @@ void TranslateBar::setup(not_null<History*> history) {
+ 		// stays visible deterministically, even before
+ 		// recognition offers a source language or while
+ 		// the global toggle is off (click re-enables it).
+-		return (history->peer->translationFlag() == Flag::Disabled)
++		// Unknown flag with no offer yet stays hidden, so
++		// the bar does not appear in every chat.
++		const auto flag = history->peer->translationFlag();
++		return (flag == Flag::Disabled
++			|| (flag == Flag::Unknown
++				&& !history->translatedTo()
++				&& !history->translateOfferedFrom()))
+ 			? rpl::single(QString())
+ 			: history->translatedTo()
+ 			? (automatic
 diff --git a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
+index 8632d68..fe712e4 100644
 --- a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
 +++ b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
-@@ -124,3 +124,4 @@
+@@ -122,6 +122,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include <QtGui/QGuiApplication>
+ 
  // Starkgram includes
 +#include "starkgram/starkgram_settings.h"
  #include "starkgram/ui/starkgram_userpic.h"
  #include "starkgram/utils/telegram_helpers.h"
-@@ -3368,3 +3368,13 @@
+ 
+@@ -3373,6 +3374,16 @@ void TopBar::showTopBarMenu(
  	_peerMenu = base::make_unique_q<Ui::PopupMenu>(
  		QWidget::window(),
  		st::popupMenuExpandedSeparator);
@@ -37,25 +64,19 @@ diff --git a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp b/Telegr
 +			0.82,
 +			0.97));
 +	}
-diff --git a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
---- a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
-+++ b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
-@@ -381,5 +381,11 @@
- 		// stays visible deterministically, even before
- 		// recognition offers a source language or while
- 		// the global toggle is off (click re-enables it).
--		return (history->peer->translationFlag() == Flag::Disabled)
-+		// Unknown flag with no offer yet stays hidden, so
-+		// the bar does not appear in every chat.
-+		const auto flag = history->peer->translationFlag();
-+		return (flag == Flag::Disabled
-+			|| (flag == Flag::Unknown
-+				&& !history->translatedTo()
-+				&& !history->translateOfferedFrom()))
- 			? rpl::single(QString())
+ 
+ 	_peerMenu->setDestroyedCallback([this] {
+ 		InvokeQueued(this, [this] { _peerMenu = nullptr; });
 diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index 85d6bec..4817c7f 100644
 --- a/Telegram/SourceFiles/starkgram/starkgram.cpp
 +++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
-@@ -390,1 +390,1 @@
+@@ -208,7 +208,7 @@ const Entry kEntries[] = {
+ 	{"glass_frosted","Smerigliato","Frosted","Матовое"},
+ 	{"glass_transparency","Trasparenza","Transparency","Прозрачность"},
+ 	{"glass_color_amount","Colore bolla","Bubble color","Цвет пузыря"},
 -	{"glass_note","Standard: bolle normali. Gli altri stili applicano un velo di vetro rosso/oro sopra le bolle; più trasparenza = velo più leggero.","Standard: normal bubbles. Other styles apply a red/gold glass veil over bubbles; more transparency = lighter veil.","Стандарт: обычные пузыри. Другие стили добавляют красно-золотую стеклянную вуаль; больше прозрачности — легче вуаль."},
 +	{"glass_note","Standard: bolle e menu normali. Gli altri stili applicano un velo di vetro rosso/oro sopra le bolle e rendono vetro anche il menu header chat/gruppo/canale/bot e il menu profilo; più trasparenza = velo più leggero.","Standard: normal bubbles and menus. Other styles apply a red/gold glass veil over bubbles and make the chat/group/channel/bot header menu and the profile menu glass too; more transparency = lighter veil.","Стандарт: обычные пузыри и меню. Другие стили добавляют красно-золотую стеклянную вуаль и делают стеклянными меню шапки чата/группы/канала/бота и меню профиля; больше прозрачности — легче вуаль."},
+ 	{"background_in_chats","Sfondo nelle chat","Background in chats","Фон в чатах"},
+ 	{"choose_background","Scegli sfondo","Choose background","Выбрать фон"},
+ 	{"add_background","Aggiungi sfondo","Add background","Добавить фон"},

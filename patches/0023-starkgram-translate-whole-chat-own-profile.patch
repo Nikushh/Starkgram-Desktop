@@ -1,73 +1,51 @@
-diff --git a/Telegram/SourceFiles/window/window_peer_menu.cpp b/Telegram/SourceFiles/window/window_peer_menu.cpp
---- a/Telegram/SourceFiles/window/window_peer_menu.cpp
-+++ b/Telegram/SourceFiles/window/window_peer_menu.cpp
-@@ -1178,21 +1178,38 @@
- void Filler::addTranslate() {
- 	if (!StarkgramSettings::getInstance().translatorEnabled()
- 		|| !StarkgramSettings::getInstance()
--			.menuActionVisible(u"translate"_q)) {
-+			.menuActionVisible(u"translate"_q)
-+		|| !_peer) {
- 		return;
- 	}
--	if (_peer->translationFlag() != PeerData::TranslationFlag::Disabled
--		|| !_peer->session().premium()
--		|| !Core::App().settings().translateChatEnabled()) {
--		return;
--	}
--	const auto history = _peer->owner().historyLoaded(_peer);
--	if (!history
--		|| !history->translateOfferedFrom()
--		|| history->translatedTo()) {
--		return;
--	}
--	_addAction(tr::lng_context_translate(tr::now), [=] {
--		history->peer->saveTranslationDisabled(false);
-+	// Starkgram: whole-chat translation is free locally, no
-+	// Premium gate and no dependence on language recognition
-+	// having offered a translation yet, so the row is always
-+	// present in the chat and profile menus.
-+	const auto peer = _peer;
-+	const auto history = peer->owner().historyLoaded(peer);
-+	const auto active = history && history->translatedTo();
-+	_addAction(Starkgram::Tr(active
-+		? u"translate_whole_chat_off"_q
-+		: u"translate_whole_chat"_q), [=] {
-+		if (active) {
-+			if (const auto loaded = peer->owner().historyLoaded(peer)) {
-+				loaded->translateTo({});
-+			}
-+			peer->saveTranslationDisabled(true);
-+			return;
-+		}
-+		auto &settings = Core::App().settings();
-+		if (!settings.translateChatEnabled()) {
-+			settings.setTranslateChatEnabled(true);
-+			Core::App().saveSettingsDelayed();
-+		}
-+		peer->saveTranslationDisabled(false);
-+		const auto target = settings.translateTo();
-+		const auto full = peer->owner().history(peer);
-+		full->translateTo(target);
-+		if (const auto migrated = full->migrateFrom()) {
-+			migrated->translateTo(target);
-+		}
- 	}, &st::menuIconTranslate);
+diff --git a/Telegram/SourceFiles/boxes/translate_box.cpp b/Telegram/SourceFiles/boxes/translate_box.cpp
+index 95bbdd6..688ea47 100644
+--- a/Telegram/SourceFiles/boxes/translate_box.cpp
++++ b/Telegram/SourceFiles/boxes/translate_box.cpp
+@@ -625,7 +625,9 @@ LanguageId ChooseTranslateTo(
+ 		LanguageId offeredFrom,
+ 		LanguageId savedTo,
+ 		const std::vector<LanguageId> &skip) {
+-	return (offeredFrom != savedTo) ? savedTo : skip.front();
++	return (offeredFrom != savedTo || skip.empty())
++		? savedTo
++		: skip.front();
  }
-@@ -2200,4 +2200,5 @@
- 	addLeaveChat();
- 	addDeleteContact();
- 	addDeleteTopic();
-+	addTranslate();
- 	addCustomizeMenuFooter();
+ 
+ } // namespace Ui
+diff --git a/Telegram/SourceFiles/history/history.cpp b/Telegram/SourceFiles/history/history.cpp
+index c88e8fa..609719f 100644
+--- a/Telegram/SourceFiles/history/history.cpp
++++ b/Telegram/SourceFiles/history/history.cpp
+@@ -4672,6 +4672,13 @@ LanguageId History::translateOfferedFrom() const {
+ }
+ 
+ void History::translateTo(LanguageId id) {
++	if (id && !_translation) {
++		// Starkgram: explicit whole-chat translation must not
++		// wait for language recognition to offer it first.
++		_translation = std::make_unique<HistoryTranslation>(
++			this,
++			LanguageId());
++	}
+ 	if (!_translation) {
+ 		return;
+ 	} else if (!id && !translateOfferedFrom()) {
 diff --git a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
+index 99c5a5a..0d39217 100644
 --- a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
 +++ b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
-@@ -43,2 +43,3 @@
+@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include <QtGui/QtEvents>
+ 
  // Starkgram includes
 +#include "starkgram/starkgram.h"
  #include "starkgram/starkgram_settings.h"
-@@ -290,3 +290,14 @@
+ 
+ 
+@@ -288,7 +289,18 @@ void TranslateBar::setup(not_null<History*> history) {
+ 	}, button->lifetime());
+ 
  	button->setClickedCallback([=] {
 -		translateTo(history->translatedTo() ? LanguageId() : _to.current());
 +		if (history->translatedTo()) {
@@ -83,7 +61,9 @@ diff --git a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp b/
 +			? _to.current()
 +			: settings.translateTo());
  	});
-@@ -366,14 +366,20 @@
+ 
+ 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+@@ -366,14 +378,20 @@ void TranslateBar::setup(not_null<History*> history) {
  				| Data::HistoryUpdate::Flag::TranslateFrom)),
  		history->session().changes().peerFlagsValue(
  			history->peer,
@@ -107,7 +87,7 @@ diff --git a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp b/
  			? rpl::single(QString())
  			: history->translatedTo()
  			? (automatic
-@@ -384,7 +390,8 @@
+@@ -384,7 +402,8 @@ void TranslateBar::setup(not_null<History*> history) {
  				: tr::lng_translate_show_original())
  			: history->translateOfferedFrom()
  			? Ui::TranslateBarTo(to)
@@ -118,16 +98,23 @@ diff --git a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp b/
  	) | rpl::distinct_until_changed(
  	) | rpl::on_next([=](QString phrase) {
 diff --git a/Telegram/SourceFiles/history/view/history_view_translate_tracker.cpp b/Telegram/SourceFiles/history/view/history_view_translate_tracker.cpp
+index e7e307e..26a160f 100644
 --- a/Telegram/SourceFiles/history/view/history_view_translate_tracker.cpp
 +++ b/Telegram/SourceFiles/history/view/history_view_translate_tracker.cpp
-@@ -27,1 +27,2 @@
+@@ -25,8 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "lang/translate_provider.h"
+ #include "main/main_session.h"
  #include "spellcheck/platform/platform_language.h"
 +#include "ui/toast/toast.h"
-@@ -29,2 +29,3 @@
+ 
  // Starkgram includes
 +#include "starkgram/starkgram.h"
  #include "starkgram/starkgram_settings.h"
-@@ -368,4 +368,10 @@
+ 
+ 
+@@ -366,6 +368,12 @@ void TranslateTracker::requestSome() {
+ 				return;
+ 			}
  			const auto &id = _requested[index];
 +			if (result.error != Ui::TranslateProviderError::None
 +				&& !_translationErrorShown) {
@@ -139,57 +126,22 @@ diff --git a/Telegram/SourceFiles/history/view/history_view_translate_tracker.cp
  				item->translationDone(
  					to,
 diff --git a/Telegram/SourceFiles/history/view/history_view_translate_tracker.h b/Telegram/SourceFiles/history/view/history_view_translate_tracker.h
+index 84d74a4..9e6dff8 100644
 --- a/Telegram/SourceFiles/history/view/history_view_translate_tracker.h
 +++ b/Telegram/SourceFiles/history/view/history_view_translate_tracker.h
-@@ -79,2 +79,3 @@
+@@ -78,6 +78,7 @@ private:
+ 	std::vector<FullMsgId> _requested;
  	uint64 _requestToken = 0;
  	bool _requestInProcess = false;
 +	bool _translationErrorShown = false;
-diff --git a/Telegram/SourceFiles/history/history.cpp b/Telegram/SourceFiles/history/history.cpp
---- a/Telegram/SourceFiles/history/history.cpp
-+++ b/Telegram/SourceFiles/history/history.cpp
-@@ -4674,4 +4674,11 @@
- void History::translateTo(LanguageId id) {
-+	if (id && !_translation) {
-+		// Starkgram: explicit whole-chat translation must not
-+		// wait for language recognition to offer it first.
-+		_translation = std::make_unique<HistoryTranslation>(
-+			this,
-+			LanguageId());
-+	}
- 	if (!_translation) {
- 		return;
- 	} else if (!id && !translateOfferedFrom()) {
-diff --git a/Telegram/SourceFiles/boxes/translate_box.cpp b/Telegram/SourceFiles/boxes/translate_box.cpp
---- a/Telegram/SourceFiles/boxes/translate_box.cpp
-+++ b/Telegram/SourceFiles/boxes/translate_box.cpp
-@@ -625,5 +625,7 @@
- 		LanguageId offeredFrom,
- 		LanguageId savedTo,
- 		const std::vector<LanguageId> &skip) {
--	return (offeredFrom != savedTo) ? savedTo : skip.front();
-+	return (offeredFrom != savedTo || skip.empty())
-+		? savedTo
-+		: skip.front();
- }
-diff --git a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
---- a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
-+++ b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
-@@ -591,4 +591,9 @@
--	if (_hasActions && _source == Source::Stories) {
-+	// Starkgram: own profile always gets photo/story/edit
-+	// actions, not only when opened from Stories.
-+	if (_hasActions
-+		&& (_source == Source::Stories
-+			|| (_peer->isSelf()
-+				&& _source != Source::Community))) {
- 		setupMyProfileActions(
- 			controller,
- 			std::move(chooseProfilePhoto));
+ 
+ 	rpl::lifetime _trackingLifetime;
+ 	rpl::lifetime _lifetime;
 diff --git a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp b/Telegram/SourceFiles/info/profile/info_profile_actions.cpp
+index 7c07082..c72a76e 100644
 --- a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp
 +++ b/Telegram/SourceFiles/info/profile/info_profile_actions.cpp
-@@ -1764,6 +1764,57 @@
+@@ -1777,6 +1777,57 @@ BlockPart DetailsFiller::makeInfo() {
  				user->session().supportHelper().infoTextValue(user));
  		}
  
@@ -247,7 +199,7 @@ diff --git a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp b/Telegr
  		const auto phoneLine = addInfoOneLine(
  			tr::lng_info_mobile_label(),
  			PhoneWithSpoilerValue(user, PhoneOrHiddenValue(user)),
-@@ -1789,15 +1840,6 @@
+@@ -1802,15 +1853,6 @@ BlockPart DetailsFiller::makeInfo() {
  			};
  			phoneLabel->setContextMenuHook(hook);
  		}
@@ -263,7 +215,7 @@ diff --git a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp b/Telegr
  		const auto usernameLine = addInfoOneLine(
  			UsernamesSubtext(_peer, tr::lng_info_username_label()),
  			UsernameValue(user, true) | rpl::map([=](TextWithEntities u) {
-@@ -1861,6 +1903,15 @@
+@@ -1874,6 +1916,15 @@ BlockPart DetailsFiller::makeInfo() {
  		fitLabelToButton(qrButton, usernameLine.subtext, rightSkip);
  		qrButton->setClickedCallback(showQr);
  
@@ -279,7 +231,7 @@ diff --git a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp b/Telegr
  		if (!user->isBot()) {
  			tracker.track(result->add(
  				CreateBirthday(result, controller, user),
-@@ -1893,49 +1944,3 @@
+@@ -1906,52 +1957,6 @@ BlockPart DetailsFiller::makeInfo() {
  			).text->setLinksTrusted();
  		}
  
@@ -329,12 +281,104 @@ diff --git a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp b/Telegr
 -					return false;
 -				});
 -		}
+ 	} else {
+ 		const auto topicRootId = _topic ? _topic->rootId() : 0;
+ 		const auto addToLink = topicRootId
+diff --git a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
+index b0b1823..8632d68 100644
+--- a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
++++ b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
+@@ -588,7 +588,12 @@ TopBar::TopBar(
+ 	setupButtons(controller, descriptor.source);
+ 	setupSwipeBack(controller);
+ 	auto chooseProfilePhoto = setupUserpicButton(controller);
+-	if (_hasActions && _source == Source::Stories) {
++	// Starkgram: own profile always gets photo/story/edit
++	// actions, not only when opened from Stories.
++	if (_hasActions
++		&& (_source == Source::Stories
++			|| (_peer->isSelf()
++				&& _source != Source::Community))) {
+ 		setupMyProfileActions(
+ 			controller,
+ 			std::move(chooseProfilePhoto));
 diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index e9d2ea2..85d6bec 100644
 --- a/Telegram/SourceFiles/starkgram/starkgram.cpp
 +++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
-@@ -180,2 +180,5 @@
+@@ -173,6 +173,9 @@ const Entry kEntries[] = {
+ 	{"menu_stark_submenu","Sottomenu Starkgram","Starkgram submenu","Подменю Starkgram"},
+ 	{"menu_copy_chat_id","Copia ID chat","Copy chat ID","Копировать ID чата"},
  	{"menu_search","Cerca","Search","Поиск"},
 +	{"translate_whole_chat","Traduci intera chat","Translate whole chat","Перевести весь чат"},
 +	{"translate_whole_chat_off","Disattiva traduzione chat","Turn off chat translation","Отключить перевод чата"},
 +	{"translate_error_server","Traduzione non riuscita: il server Telegram l'ha rifiutata (senza Premium può succedere). Originale mostrato.","Translation failed: the Telegram server rejected it (this can happen without Premium). Showing the original.","Перевод не удался: сервер Telegram отклонил запрос (без Premium такое бывает). Показан оригинал."},
  	{"menu_mark_read","Segna come letto","Mark as read","Отметить прочитанным"},
+ 	{"menu_jump_beginning","Vai all'inizio","Jump to beginning","К началу"},
+ 	{"menu_open_channel","Apri canale collegato","Open linked channel","Открыть связанный канал"},
+diff --git a/Telegram/SourceFiles/window/window_peer_menu.cpp b/Telegram/SourceFiles/window/window_peer_menu.cpp
+index a60db77..ad65cf3 100644
+--- a/Telegram/SourceFiles/window/window_peer_menu.cpp
++++ b/Telegram/SourceFiles/window/window_peer_menu.cpp
+@@ -1183,22 +1183,39 @@ void Filler::addExportChat() {
+ void Filler::addTranslate() {
+ 	if (!StarkgramSettings::getInstance().translatorEnabled()
+ 		|| !StarkgramSettings::getInstance()
+-			.menuActionVisible(u"translate"_q)) {
+-		return;
+-	}
+-	if (_peer->translationFlag() != PeerData::TranslationFlag::Disabled
+-		|| !_peer->session().premium()
+-		|| !Core::App().settings().translateChatEnabled()) {
+-		return;
+-	}
+-	const auto history = _peer->owner().historyLoaded(_peer);
+-	if (!history
+-		|| !history->translateOfferedFrom()
+-		|| history->translatedTo()) {
++			.menuActionVisible(u"translate"_q)
++		|| !_peer) {
+ 		return;
+ 	}
+-	_addAction(tr::lng_context_translate(tr::now), [=] {
+-		history->peer->saveTranslationDisabled(false);
++	// Starkgram: whole-chat translation is free locally, no
++	// Premium gate and no dependence on language recognition
++	// having offered a translation yet, so the row is always
++	// present in the chat and profile menus.
++	const auto peer = _peer;
++	const auto history = peer->owner().historyLoaded(peer);
++	const auto active = history && history->translatedTo();
++	_addAction(Starkgram::Tr(active
++		? u"translate_whole_chat_off"_q
++		: u"translate_whole_chat"_q), [=] {
++		if (active) {
++			if (const auto loaded = peer->owner().historyLoaded(peer)) {
++				loaded->translateTo({});
++			}
++			peer->saveTranslationDisabled(true);
++			return;
++		}
++		auto &settings = Core::App().settings();
++		if (!settings.translateChatEnabled()) {
++			settings.setTranslateChatEnabled(true);
++			Core::App().saveSettingsDelayed();
++		}
++		peer->saveTranslationDisabled(false);
++		const auto target = settings.translateTo();
++		const auto full = peer->owner().history(peer);
++		full->translateTo(target);
++		if (const auto migrated = full->migrateFrom()) {
++			migrated->translateTo(target);
++		}
+ 	}, &st::menuIconTranslate);
+ }
+ 
+@@ -2196,6 +2213,7 @@ void Filler::fillProfileActions() {
+ 	addLeaveChat();
+ 	addDeleteContact();
+ 	addDeleteTopic();
++	addTranslate();
+ 	addCustomizeMenuFooter();
+ }
+ 
