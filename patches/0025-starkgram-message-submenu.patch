@@ -1,0 +1,538 @@
+diff --git a/Telegram/SourceFiles/history/history_inner_widget.cpp b/Telegram/SourceFiles/history/history_inner_widget.cpp
+index 2cb0c1a33..316330065 100644
+--- a/Telegram/SourceFiles/history/history_inner_widget.cpp
++++ b/Telegram/SourceFiles/history/history_inner_widget.cpp
+@@ -3225,11 +3225,6 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
+ 				&st::menuIconStats);
+ 		}
+ 
+-		StarkgramUi::AddHistoryAction(_menu, item);
+-		StarkgramUi::AddHideMessageAction(_menu, item);
+-		StarkgramUi::AddUserMessagesAction(_menu, item);
+-		StarkgramUi::AddRepeatMessageAction(_menu, item, HistoryView::Context::History);
+-		StarkgramUi::AddMessageDetailsAction(_menu, item);
+ 	};
+ 	const auto addPhotoActions = [&](not_null<PhotoData*> photo, HistoryItem *item) {
+ 		const auto media = photo->activeMediaView();
+@@ -3449,8 +3444,16 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
+ 			}();
+ 		}
+ 
+-		StarkgramUi::AddReadUntilAction(_menu, item);
+-		StarkgramUi::AddBurnAction(_menu, item);
++		// Starkgram: one entry below "Select", every enabled
++		// Starkgram function for this message in its submenu.
++		StarkgramUi::AddStarkgramMessageSubmenu(
++			_menu,
++			item,
++			HistoryView::Context::History,
++			_controller.get(),
++			(_selectedTextItem == item)
++				? getSelectedText().rich.text
++				: QString());
+ 	};
+ 
+ 	const auto addReplyAction = [&](HistoryItem *item) {
+@@ -3744,7 +3747,6 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
+ 						hasCopyRestrictionForSelected()));
+ 				}, &st::menuIconTranslate);
+ 			}
+-			StarkgramUi::AddCreateFilterAction(_menu, _controller, item, selectedText.rich.text);
+ 			const auto editItem = [&]() -> HistoryItem* {
+ 				const auto view = (item && item->groupId())
+ 					? viewByItem(item)
+diff --git a/Telegram/SourceFiles/history/view/history_view_context_menu.cpp b/Telegram/SourceFiles/history/view/history_view_context_menu.cpp
+index 4d6849c43..88f91febf 100644
+--- a/Telegram/SourceFiles/history/view/history_view_context_menu.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_context_menu.cpp
+@@ -1396,17 +1396,6 @@ void AddMessageActions(
+ 		not_null<Ui::PopupMenu*> menu,
+ 		const ContextMenuRequest &request,
+ 		not_null<ListWidget*> list) {
+-	if (request.item) {
+-		const auto context = request.view
+-			? request.view->context()
+-			: Context::History;
+-		StarkgramUi::AddHistoryAction(menu, request.item);
+-		StarkgramUi::AddHideMessageAction(menu, request.item);
+-		StarkgramUi::AddUserMessagesAction(menu, request.item);
+-		StarkgramUi::AddRepeatMessageAction(menu, request.item, context);
+-		StarkgramUi::AddMessageDetailsAction(menu, request.item);
+-	}
+-
+ 	AddPostLinkAction(menu, request, list);
+ 	AddForwardAction(menu, request, list);
+ 	AddOfferAction(menu, request, list);
+@@ -1423,15 +1412,25 @@ void AddMessageActions(
+ 			request.item);
+ 	}
+ 	AddSelectionAction(menu, request, list);
++	if (request.item) {
++		// Starkgram: one entry below "Select", every enabled
++		// Starkgram function for this message in its submenu.
++		const auto context = request.view
++			? request.view->context()
++			: Context::History;
++		StarkgramUi::AddStarkgramMessageSubmenu(
++			menu,
++			request.item,
++			context,
++			list->controller().get(),
++			request.overSelection
++				? list->getSelectedText().rich.text
++				: QString());
++	}
+ 	if (request.item && request.selectedItems.empty()) {
+ 		AddEphemeralAboutAction(menu, request.item);
+ 	}
+ 	AddRescheduleAction(menu, request, list);
+-
+-	if (request.item) {
+-		StarkgramUi::AddReadUntilAction(menu, request.item);
+-		StarkgramUi::AddBurnAction(menu, request.item);
+-	}
+ }
+ 
+ void AddCopyLinkAction(
+@@ -1863,14 +1862,6 @@ void FillContextMenuItems(
+ 			}
+ 		}, &st::menuIconTranslate);
+ 	}
+-	if (request.overSelection && view) {
+-		StarkgramUi::AddCreateFilterAction(
+-			result,
+-			list->controller(),
+-			item,
+-			list->getSelectedText().rich.text);
+-	}
+-
+ 	AddTopMessageActions(result, request, list);
+ 	if (lnkPhoto && request.selectedItems.empty()) {
+ 		AddPhotoActions(result, lnkPhoto, item, list);
+diff --git a/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.cpp b/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.cpp
+index 7df6c49c6..6300ec708 100644
+--- a/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.cpp
++++ b/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.cpp
+@@ -693,4 +693,15 @@ void Wrapper(
+ 		std::move(clearSelected));
+ }
+ 
++void Wrapper(
++		not_null<Window::SessionController*> controller,
++		FullMsgId itemId) {
++	const auto session = &controller->session();
++	ShowMessageShotBox(
++		[=](const auto item) { return session->data().message(item); },
++		controller,
++		MessageIdsList{ itemId },
++		[] {});
++}
++
+ } // namespace StarkgramFeatures::MessageShot
+diff --git a/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.h b/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.h
+index 86ed1a5fc..de74e4198 100644
+--- a/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.h
++++ b/Telegram/SourceFiles/starkgram/features/message_shot/message_shot.h
+@@ -7,6 +7,7 @@
+ #pragma once
+ 
+ #include "starkgram/features/message_shot/message_shot_theme_state.h"
++#include "data/data_msg_id.h"
+ #include "history/view/history_view_list_widget.h"
+ #include "ui/chat/chat_style.h"
+ #include "window/window_session_controller.h"
+@@ -63,5 +64,10 @@ void Wrapper(
+ void Wrapper(
+ 	not_null<MessageHistory::InnerWidget*> widget,
+ 	Fn<void()> clearSelected);
++// Single message, from the Starkgram submenu of its context menu:
++// same box and rendering as the selection-based entry points.
++void Wrapper(
++	not_null<Window::SessionController*> controller,
++	FullMsgId itemId);
+ 
+ } // namespace StarkgramFeatures::MessageShot
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index 4817c7f6d..62bc5e3f3 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -171,6 +171,7 @@ const Entry kEntries[] = {
+ 	{"menu_telegram_actions","Azioni Telegram","Telegram actions","Действия Telegram"},
+ 	{"menu_profile_actions","Azioni del profilo","Profile actions","Действия профиля"},
+ 	{"menu_stark_submenu","Sottomenu Starkgram","Starkgram submenu","Подменю Starkgram"},
++	{"message_menu_empty","Nessuna funzione Starkgram attiva per questo messaggio","No Starkgram feature active for this message","Нет активных функций Starkgram для этого сообщения"},
+ 	{"menu_copy_chat_id","Copia ID chat","Copy chat ID","Копировать ID чата"},
+ 	{"menu_search","Cerca","Search","Поиск"},
+ 	{"translate_whole_chat","Traduci intera chat","Translate whole chat","Перевести весь чат"},
+diff --git a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
+index 70468ab7b..5cf562ece 100644
+--- a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
+@@ -12,6 +12,7 @@
+ #include "starkgram/features/filters/filters_controller.h"
+ #include "starkgram/features/forward/starkgram_forward.h"
+ #include "starkgram/features/forward/starkgram_forward_rich.h"
++#include "starkgram/features/message_shot/message_shot.h"
+ #include "starkgram/ui/context_menu/menu_item_subtext.h"
+ #include "starkgram/ui/message_history/history_section.h"
+ #include "starkgram/ui/settings/filters/edit_filter.h"
+@@ -597,19 +598,19 @@ void AddDeleteOwnMessagesAction(
+ 		&st::menuIconTTL);
+ }
+ 
+-void AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
++bool AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 	if (item->hideEditedBadge()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto edited = item->Get<HistoryMessageEdited>();
+ 	if (!edited) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto has = StarkgramMessages::hasRevisions(item);
+ 	if (!has) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto history = item->history();
+@@ -623,16 +624,17 @@ void AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 					0));
+ 		}
+ 	}, &st::starkgramEditsHistoryIcon);
++	return true;
+ }
+ 
+-void AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
++bool AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 	const auto &settings = StarkgramSettings::getInstance();
+ 	if (!needToShowItem(settings.showHideMessageInContextMenu())) {
+-		return;
++		return false;
+ 	}
+ 
+ 	if (item->history()->peer->isSelf()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto history = item->history();
+@@ -652,22 +654,23 @@ void AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 		}
+ 		history->requestChatListMessage();
+ 	}, &st::menuIconClear);
++	return true;
+ }
+ 
+-void AddUserMessagesAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
++bool AddUserMessagesAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 	const auto &settings = StarkgramSettings::getInstance();
+ 	if (!needToShowItem(settings.showUserMessagesInContextMenu())) {
+-		return;
++		return false;
+ 	}
+ 
+ 	if (!item->isHistoryEntry()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto history = item->history();
+ 	const auto peer = history->peer;
+ 	if (!peer->isChat() && !peer->isMegagroup()) {
+-		return;
++		return false;
+ 	}
+ 	const auto itemId = item->fullId();
+ 	menu->addAction(tr::starkgram_UserMessagesMenuText(tr::now), [=] {
+@@ -683,18 +686,19 @@ void AddUserMessagesAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 			controller->searchInChat(key, item->from());
+ 		}
+ 	}, &st::menuIconTTL);
++	return true;
+ }
+ 
+-void AddMessageDetailsAction(
++bool AddMessageDetailsAction(
+ 		not_null<Ui::PopupMenu*> menu,
+ 		HistoryItem *item) {
+ 	const auto &settings = StarkgramSettings::getInstance();
+ 	if (!needToShowItem(settings.showMessageDetailsInContextMenu())) {
+-		return;
++		return false;
+ 	}
+ 
+ 	if (item->isLocal()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto view = item->mainView();
+@@ -937,15 +941,16 @@ void AddMessageDetailsAction(
+ 			}
+ 		},
+ 	});
++	return true;
+ }
+ 
+-void AddRepeatMessageAction(
++bool AddRepeatMessageAction(
+ 		not_null<Ui::PopupMenu*> menu,
+ 		HistoryItem *item,
+ 		HistoryView::Context context) {
+ 	const auto &settings = StarkgramSettings::getInstance();
+ 	if (!needToShowItem(settings.showRepeatMessageInContextMenu())) {
+-		return;
++		return false;
+ 	}
+ 
+ 	if (!item
+@@ -954,7 +959,7 @@ void AddRepeatMessageAction(
+ 		|| item->isLocal()
+ 		|| !item->allowsForward()
+ 		|| item->id <= 0) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto history = item->history();
+@@ -963,7 +968,7 @@ void AddRepeatMessageAction(
+ 		&& !peer->isChat()
+ 		&& !peer->isMegagroup()
+ 		&& !peer->isGigagroup()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto itemId = item->fullId();
+@@ -1108,9 +1113,10 @@ void AddRepeatMessageAction(
+ 		};
+ 		(*step)();
+ 	}, &st::starkgramRepeatMenuIcon);
++	return true;
+ }
+ 
+-void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
++bool AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 	const auto group = item->history()->owner().groups().find(item);
+ 	const auto readItem = group ? group->items.back().get() : item;
+ 	if (!readItem->isHistoryEntry()
+@@ -1118,12 +1124,12 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 		|| readItem->out()
+ 		|| readItem->isDeleted()
+ 		|| readItem->history()->peer->isSelf()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto &ghost = StarkgramSettings::ghost(&readItem->history()->session());
+ 	if (ghost.sendReadMessages()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto history = readItem->history();
+@@ -1155,9 +1161,10 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 			readItem->markContentsRead();
+ 		}
+ 	}, &st::menuIconShowInChat);
++	return true;
+ }
+ 
+-void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
++bool AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 	if (item->isStarkgramReusableTtlMedia()) {
+ 		// Explicit destroy: marks the media viewed for the sender
+ 		// (Ghost bypass for this item only) and purges it locally,
+@@ -1176,13 +1183,13 @@ void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 				item->destroyStarkgramTtlMediaMarkViewed();
+ 			}
+ 		}, &st::starkgramMenuIconTTLAny);
+-		return;
++		return true;
+ 	}
+ 	if (!item->media()
+ 		|| item->media()->ttlSeconds() <= 0
+ 		|| item->out()
+ 		|| !item->hasUnreadMediaFlag()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto history = item->history();
+@@ -1200,9 +1207,10 @@ void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 			}
+ 		}).send();
+ 	}, &st::starkgramMenuIconTTLAny);
++	return true;
+ }
+ 
+-void AddCreateFilterAction(
++bool AddCreateFilterAction(
+ 		not_null<Ui::PopupMenu*> menu,
+ 		not_null<Window::SessionController*> controller,
+ 		HistoryItem *item,
+@@ -1210,11 +1218,11 @@ void AddCreateFilterAction(
+ 	const auto &settings = StarkgramSettings::getInstance();
+ 	if (!needToShowItem(settings.showAddFilterInContextMenu())
+ 		|| !settings.filtersEnabled()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	if (!item || selectedText.isEmpty()) {
+-		return;
++		return false;
+ 	}
+ 
+ 	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
+@@ -1230,6 +1238,92 @@ void AddCreateFilterAction(
+ 			dialogId,
+ 			true));
+ 	}, &st::menuIconAddToFolder);
++	return true;
++}
++
++void AddStarkgramMessageSubmenu(
++		not_null<Ui::PopupMenu*> menu,
++		HistoryItem *item,
++		HistoryView::Context context,
++		Window::SessionController *controller,
++		const QString &selectedText) {
++	if (!item) {
++		return;
++	}
++	const auto &settings = StarkgramSettings::getInstance();
++	if (!settings.menuActionVisible(u"stark_submenu"_q)) {
++		// The user hid the Starkgram submenu in the menu
++		// customization: no Starkgram row in this menu either.
++		return;
++	}
++
++	const auto action = menu->addAction(
++		base::make_unique_q<Ui::Menu::Action>(
++			menu->menu(),
++			menu->menu()->st(),
++			u"Starkgram"_q,
++			nullptr,
++			&st::starkgramGhostIcon,
++			&st::starkgramGhostIcon));
++	const auto submenu = menu->ensureSubmenu(
++		action,
++		st::popupMenuWithIcons);
++	// Glass veil, same as the header/profile menus (patch 0024):
++	// follows the glass bubble settings; true backdrop blur needs
++	// the compositor/lib_ui, opacity is the safe veil.
++	if (settings.glassStyle() != 0) {
++		submenu->setWindowOpacity(std::clamp(
++			1. - settings.glassTransparency() / 500.,
++			0.82,
++			0.97));
++	}
++
++	// Every enabled Starkgram function applicable to this message,
++	// each keeping its own toggle/visibility gate and action.
++	auto added = 0;
++	added += AddMessageDetailsAction(submenu, item) ? 1 : 0;
++	added += AddHideMessageAction(submenu, item) ? 1 : 0;
++	added += AddRepeatMessageAction(submenu, item, context) ? 1 : 0;
++	if (controller
++		&& settings.showMessageShot()
++		&& item->isRegular()
++		&& !item->isService()
++		&& !item->isLocal()) {
++		const auto itemId = item->fullId();
++		submenu->addAction(u"Message Shot"_q, [=] {
++			StarkgramFeatures::MessageShot::Wrapper(
++				not_null<Window::SessionController*>(controller),
++				itemId);
++		}, &st::menuIconShare);
++		++added;
++	}
++	added += AddHistoryAction(submenu, item) ? 1 : 0;
++	added += AddUserMessagesAction(submenu, item) ? 1 : 0;
++	added += AddReadUntilAction(submenu, item) ? 1 : 0;
++	added += AddBurnAction(submenu, item) ? 1 : 0;
++	if (controller && !selectedText.isEmpty()) {
++		added += AddCreateFilterAction(
++			submenu,
++			not_null<Window::SessionController*>(controller),
++			item,
++			selectedText) ? 1 : 0;
++	}
++
++	if (!added) {
++		// Nothing enabled/applicable: keep the row, clearly
++		// disabled, with the reason inside instead of an
++		// empty submenu.
++		action->setEnabled(false);
++		const auto empty = submenu->addAction(
++			base::make_unique_q<Ui::Menu::Action>(
++				submenu->menu(),
++				submenu->menu()->st(),
++				Starkgram::Tr(u"message_menu_empty"_q),
++				nullptr,
++				&st::starkgramGhostIcon,
++				&st::starkgramGhostIcon));
++		empty->setEnabled(false);
++	}
+ }
+ 
+ } // namespace StarkgramUi
+diff --git a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.h b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.h
+index 218fc6067..86b4ea945 100644
+--- a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.h
++++ b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.h
+@@ -45,22 +45,40 @@ void AddDeleteOwnMessagesAction(
+ 	not_null<Window::SessionController*> sessionController,
+ 	const Window::PeerMenuCallback &addCallback);
+ 
+-void AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
+-void AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
+-void AddUserMessagesAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
+-void AddMessageDetailsAction(
++// Each Add*Action below adds its row only when the feature is
++// enabled in the Starkgram settings and applicable to the message,
++// and reports whether it added anything.
++bool AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
++bool AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
++bool AddUserMessagesAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
++bool AddMessageDetailsAction(
+ 	not_null<Ui::PopupMenu*> menu,
+ 	HistoryItem *item);
+-void AddRepeatMessageAction(
++bool AddRepeatMessageAction(
+ 	not_null<Ui::PopupMenu*> menu,
+ 	HistoryItem *item,
+ 	HistoryView::Context context);
+-void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
+-void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
+-void AddCreateFilterAction(
++bool AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
++bool AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
++bool AddCreateFilterAction(
+ 	not_null<Ui::PopupMenu*> menu,
+ 	not_null<Window::SessionController*> controller,
+ 	HistoryItem *item,
+ 	const QString &selectedText);
+ 
++// The single "Starkgram" entry of the message context menu, placed
++// right below "Select": opens a submenu holding every enabled
++// Starkgram function applicable to this message (details, hide,
++// repeat, Message Shot, edits history, user messages, read until,
++// destroy timer media, create filter from the selected text).
++// Nothing Starkgram is scattered in the main menu any more.
++// controller may be nullptr (Message Shot / filter then stay out);
++// selectedText is the text selected inside this message, if any.
++void AddStarkgramMessageSubmenu(
++	not_null<Ui::PopupMenu*> menu,
++	HistoryItem *item,
++	HistoryView::Context context,
++	Window::SessionController *controller,
++	const QString &selectedText);
++
+ } // namespace StarkgramUi

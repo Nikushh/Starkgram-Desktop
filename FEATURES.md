@@ -236,6 +236,21 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       eliminato 0014, badge non letti red/gold 0008
       (equivalente desktop del notch), emoji generiche
       rimosse (marker bio silenzioso a parte).
+- [~] Patch 0025: menu messaggio (tasto destro, entrambi i
+      builder) senza voci Starkgram sparse: sotto «Seleziona»
+      una sola voce «Starkgram» (icona ghost) con sottomenu
+      vetro/tema (velo come 0024) righe icona+testo con tutte
+      le funzioni Starkgram attivate e applicabili a quel
+      messaggio, ognuna col suo toggle/gate e azione invariata:
+      dettagli, nascondi, ripeti + invio multiplo, Message
+      Shot sul singolo messaggio (stessa box della selezione,
+      gate showMessageShot), cronologia modifiche, messaggi
+      utente, leggi fino a qui, distruggi media timer,
+      crea filtro dal testo selezionato. Rispetta la
+      personalizzazione «Sottomenu Starkgram»; nessuna
+      funzione applicabile = voce disabilitata con motivo
+      it/en/ru nel sottomenu. Traduci messaggio resta voce
+      nativa Telegram dov'era. Non compilata/provata.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa
