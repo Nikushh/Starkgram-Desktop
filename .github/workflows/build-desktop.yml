@@ -1,4 +1,22 @@
 name: Starkgram Desktop
+# Checkpoint design (run #8 lesson: one 6h job doing libraries+app loses
+# everything on timeout/failure):
+#  prepare job: libraries only (Windows win.bat / Linux centos_env image),
+#    saved to cache BEFORE any app compile, in 150m slices with a cache
+#    checkpoint after each slice. Its own 355m budget.
+#  build job: restores libraries + previous out/ checkpoint, compiles the
+#    app in 150m slices, checkpointing out/ after each slice. If a slice
+#    budget runs out the job fails AFTER saving, and simply re-running the
+#    workflow resumes from the checkpoint instead of zero.
+#  Cache keys are starkgram3-{libs,out}-<platform>-... with restore-keys
+#    falling back to legacy starkgram2-/starkgram- archives (run #8 saves).
+#    Old starkgram3 checkpoints are pruned to the newest 2 per group and
+#    legacy archives are deleted after the first successful new save, so
+#    the repo stays under the 10GB cache quota instead of evicting the
+#    newest checkpoint. sccache/ccache intentionally not used: compilers
+#    run inside upstream prepare scripts / the centos_env container where
+#    a launcher cannot be injected reliably; libs+out checkpoints give
+#    the same resume benefit without patching upstream build scripts.
 on:
   workflow_dispatch:
     inputs:
@@ -14,6 +32,7 @@ on:
         default: "1"
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: starkgram-desktop
   cancel-in-progress: false
@@ -26,7 +45,7 @@ jobs:
         with: {persist-credentials: false}
       - run: bash ci/check.sh
       - run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/starkgram-desktop-src"
-  build:
+  prepare:
     if: inputs.mode == 'build'
     strategy:
       fail-fast: false
@@ -37,10 +56,12 @@ jobs:
           - os: ubuntu-latest
             platform: linux
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
     env:
       TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
       TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
       BUILD_NUMBER: ${{ inputs.build_number }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -152,96 +173,312 @@ jobs:
       - name: Expose GitHub runtime for BuildKit GHA cache (Linux)
         if: matrix.platform == 'linux'
         uses: crazy-max/ghaction-github-runtime@v3
-      - name: Restore build cache (Linux out, Windows Libraries + out)
+      - name: Restore libraries checkpoint
         uses: actions/cache/restore@v4
         with:
-          # No docker-cache here anymore: Docker layers go to the remote
-          # GHA cache backend (type=gha), not duplicated on local disk.
-          # Old starkgram- archives (which contain docker-cache) are only
-          # a one-time transition restore-key; new saves use starkgram2-.
           path: |
-            ${{ runner.temp }}/starkgram-desktop-src/out
             ${{ runner.temp }}/Libraries
+            ${{ runner.temp }}/starkgram-desktop-src/out
             ~/.cache/pip
             ~/.cache/pypoetry
-          key: starkgram2-${{ matrix.platform }}-${{ hashFiles('patches/**', 'ci/build-desktop-workflow.yml', 'upstream.json') }}
+          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
           restore-keys: |
+            starkgram3-libs-${{ matrix.platform }}-
             starkgram2-${{ matrix.platform }}-
             starkgram-${{ matrix.platform }}-
-      - name: Build (Windows, upstream documented route)
+      - name: Submodules (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          # NOT Git Bash: its MSYS runtime prepends Git usr\bin to PATH
-          # for native children, so Meson (dav1d/openh264) found GNU
-          # link.exe before MSVC link.exe in run #7 even with MSVC
-          # first in the runner Path. pwsh inherits the sanitized
-          # vcvars Path from GITHUB_ENV unchanged.
-          if (-not $env:TELEGRAM_API_ID -or -not $env:TELEGRAM_API_HASH) { throw "Telegram API secrets missing" }
           Set-Location "$env:RUNNER_TEMP\starkgram-desktop-src"
           git submodule update --init --recursive
           if ($LASTEXITCODE -ne 0) { throw "git submodule update failed" }
+      - name: Prepare Windows libraries slice 1 (150m)
+        if: matrix.platform == 'windows'
+        id: prep1
+        shell: pwsh
+        run: |
+          if (-not $env:TELEGRAM_API_ID -or -not $env:TELEGRAM_API_HASH) { throw "Telegram API secrets missing" }
           Write-Host "Platform=$env:Platform VCToolsVersion=$env:VCToolsVersion"
           foreach ($tool in 'cl','link') {
             $first = (where.exe $tool | Select-Object -First 1)
             Write-Host "where $tool -> $first"
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
-          cmd /c "Telegram\build\prepare\win.bat"
-          if ($LASTEXITCODE -ne 0) { throw "win.bat failed" }
-          Set-Location Telegram
-          cmd /c "configure.bat x64 -D TDESKTOP_API_ID=$env:TELEGRAM_API_ID -D TDESKTOP_API_HASH=$env:TELEGRAM_API_HASH"
-          if ($LASTEXITCODE -ne 0) { throw "configure.bat failed" }
-          Set-Location ..
-          cmake --build out --config Release --target Telegram
-          if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
-      - name: Build (Linux, upstream documented route)
+          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+      - name: Checkpoint libraries cache (Windows)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
+      - name: Prepare Windows libraries slice 2 (150m, resume)
+        if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true'
+        id: prep2
+        shell: pwsh
+        run: |
+          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+      - name: Checkpoint libraries cache (Windows)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
+      - name: Prepare Linux libraries image (BuildKit GHA layer cache)
+        if: matrix.platform == 'linux'
+        id: linuxprep
+        shell: bash
+        run: |
+          bash ci/run-sliced.sh 300 'bash ci/prepare-linux-image.sh'
+      - name: Verify Linux libraries image prepared
+        if: matrix.platform == 'linux' && steps.linuxprep.outputs.complete != 'true'
+        shell: bash
+        run: |
+          echo "Linux libraries image not finished in slice; layers checkpointed in GHA cache, re-run to resume."
+          exit 1
+      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHA cache)
+        if: always() && matrix.platform == 'linux'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/pypoetry
+          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep
+      - name: Verify libraries prepared (Windows)
+        if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true'
+        shell: pwsh
+        run: |
+          throw "Windows libraries not finished in 2 slices; checkpoint saved, re-run the workflow to resume prepare from cache."
+      - name: Prune old checkpoints (keep newest 2 per group, drop legacy)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          # 10GB repo cache quota: without pruning, every checkpoint save
+          # evicts something else (possibly the other platform). Keep the
+          # newest 2 starkgram3 checkpoints per group; legacy starkgram2-/
+          # starkgram- archives are deleted only here, after a new-format
+          # checkpoint has been saved in this job.
+          for group in "starkgram3-libs-$PLATFORM-" "starkgram3-out-$PLATFORM-"; do
+            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[2:][] | .id" 2>/dev/null | while read -r id; do
+              [ -n "$id" ] && gh cache delete "$id" || true
+            done
+          done
+          gh cache list --limit 20 || true
+  build:
+    # always(): if one platform's prepare leg failed after checkpointing,
+    # the other platform must still build; this leg falls back to inline
+    # prepare when no libraries checkpoint was restored.
+    if: always() && !cancelled() && inputs.mode == 'build'
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: ubuntu-latest
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    env:
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Free disk space (Linux, unused preinstalled toolchains)
         if: matrix.platform == 'linux'
         shell: bash
         run: |
-          set -euo pipefail
-          test -n "$TELEGRAM_API_ID" && test -n "$TELEGRAM_API_HASH"
-          cd "$RUNNER_TEMP/starkgram-desktop-src"
-          git submodule update --init --recursive
-          if true; then
-            # Upstream prepare/linux.sh runs `poetry install` (exit 127 if absent)
-            pipx install poetry || python3 -m pip install --user poetry
-            export PATH="$HOME/.local/bin:$PATH"
-            poetry --version
-            # linux.sh equivalent with BuildKit layer cache in the remote
-            # GHA cache backend + locally built patched image instead of
-            # unpatched ghcr.io one. Old local mode=max export tripled the
-            # image on disk (restored cache + new export + loaded image +
-            # BuildKit cache) and filled the runner. mode=min is enough:
-            # centos_env is single-stage, final layers carry the libs.
-            df -h / "$RUNNER_TEMP" || df -h
-            docker buildx create --use --name starkgram-builder 2>/dev/null || docker buildx use starkgram-builder
-            cache_from=(--cache-from "type=gha,scope=starkgram-centos-env")
-            if [ -d "$RUNNER_TEMP/docker-cache" ] && [ -n "$(ls -A "$RUNNER_TEMP/docker-cache" 2>/dev/null)" ]; then
-              # One-time transition: reuse layers cached by older runs,
-              # then delete the local copy below so it never returns.
-              cache_from+=(--cache-from "type=local,src=$RUNNER_TEMP/docker-cache")
-            fi
-            (cd Telegram/build/docker/centos_env && poetry install && poetry run gen_dockerfile | docker buildx build "${cache_from[@]}" --cache-to "type=gha,scope=starkgram-centos-env,mode=min,ignore-error=true" -t tdesktop:centos_env --load -)
-            # Loaded image stays in the daemon; BuildKit cache and any
-            # legacy local cache export are pure duplicates now.
-            docker buildx prune -af || true
-            rm -rf "$RUNNER_TEMP/docker-cache" "$RUNNER_TEMP/docker-cache-new"
-            docker system df || true
-            df -h / "$RUNNER_TEMP" || df -h
-            docker run --rm -u "$(id -u)" -v "$PWD:/usr/src/tdesktop" tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID="$TELEGRAM_API_ID" -D TDESKTOP_API_HASH="$TELEGRAM_API_HASH" -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0
-          fi
-          df -h || true
-          du -sh "$RUNNER_TEMP/starkgram-desktop-src/out" "$RUNNER_TEMP/Libraries" 2>/dev/null || true
+          # Run #4 died "No space left on device" at Qt 6167/7124: the
+          # centos_env image + BuildKit cache + local cache export + out/
+          # together exceed the runner disk. The build runs in Docker, so
+          # host Android/.NET/GHC/Boost/Swift/CodeQL are dead weight (~25GB).
+          df -h / "$RUNNER_TEMP" || df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift /usr/local/julia* /opt/microsoft \
+            /usr/share/miniconda || true
+          docker system prune -af || true
+          sudo apt-get clean || true
+          df -h / "$RUNNER_TEMP" || df -h
+      - name: Free disk space (Windows, unused preinstalled toolchains)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          # Same insurance as Linux: Libraries + out/ cache restore/save
+          # duplicates gigabytes; Android SDK/NDK and .NET are unused by
+          # this C++/Qt build. Diagnostics before/after either way.
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
+          foreach ($dir in 'C:\Android', 'C:\Program Files\dotnet') {
+            if (Test-Path $dir) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+          }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
+      - name: Fetch pinned upstream and apply Starkgram patches
+        shell: bash
+        run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/starkgram-desktop-src"
+      - name: Initialize Visual Studio x64 environment (Native Tools)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          # Upstream prepare.py aborts unless run from Native Tools prompt
+          # (requires Platform=x64 etc. set by vcvars). Locate VS, prefer
+          # toolset 14.44 for x64 per upstream docs, export env to later steps.
+          # PSModulePath excluded: pwsh (PS7) value breaks powershell 5.1
+          # module autoload (Get-FileHash CommandNotFound in opus stage).
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual Studio with VC tools not found" }
+          Write-Host "Visual Studio: $vs"
+          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          $arg = ""
+          $msvc = Join-Path $vs "VC\Tools\MSVC"
+          if (Get-ChildItem $msvc -Directory -Filter "14.44*" -ErrorAction SilentlyContinue) { $arg = "-vcvars_ver=14.44" }
+          Write-Host "vcvars64.bat $arg"
+          $envDump = cmd /c "`"$vcvars`" $arg >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed" }
+          foreach ($line in $envDump) {
+            if ($line -match '^([^=]+)=(.*)$' -and $matches[1] -notmatch '^(_|.*\(|PSModulePath$)') {
+              $name = $matches[1]; $value = $matches[2]
+              if ($name -eq 'Path') {
+                # Run #7 dav1d: Meson found GNU link.exe (Git usr\bin, a
+                # hardlink tool, not a linker) instead of MSVC link.exe.
+                # Strip GNU tool dirs that shadow MSVC names (link, ar,
+                # etc.) and force the MSVC x64 bin dir first. Git\cmd and
+                # Git\bin stay for git.exe. Downstream Meson stage
+                # openh264 has the identical pattern, covered by this.
+                $drop = @('C:\Program Files\Git\usr\bin', 'C:\Program Files\Git\mingw64\bin',
+                          'C:\Program Files\Git\ucrt64\bin', 'C:\mingw64\bin', 'C:\Strawberry\c\bin')
+                $entries = $value -split ';' | Where-Object { $_ -and ($drop -notcontains $_.TrimEnd('\')) }
+                $msvcBin = $entries | Where-Object { $_ -match 'VC\\Tools\\MSVC\\[^\\]+\\bin\\HostX64\\x64$' } | Select-Object -First 1
+                if (-not $msvcBin) { throw "MSVC HostX64 x64 bin dir not in vcvars PATH" }
+                $entries = @($msvcBin) + @($entries | Where-Object { $_ -ne $msvcBin })
+                $value = $entries -join ';'
+              }
+              "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+      - name: Install jom (Windows, pinned + verified)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          # prepare.py downloads jom into ../ThirdParty/jom and prepends it
+          # to PATH, but on the runner openssl3 still failed with
+          # "'jom' is not recognized". Install the same pinned Qt jom
+          # 1.1.3 ourselves, verify SHA256, put it on PATH for all steps.
+          $zip = Join-Path $env:RUNNER_TEMP "jom_1_1_3.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "jom"
+          Invoke-WebRequest -Uri "https://master.qt.io/official_releases/jom/jom_1_1_3.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "128fdd846fe24f8594eed37d1d8929a0ea78df563537c0c1b1861a635013fff8") { throw "jom zip SHA256 mismatch: $hash" }
+          Expand-Archive $zip -DestinationPath $dir -Force
+          if (-not (Test-Path (Join-Path $dir "jom.exe"))) { throw "jom.exe missing after extract" }
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $env:PATH = "$dir;$env:PATH"
+          Get-Command jom
+          powershell -Command 'Get-Command Get-FileHash'
+          if ($LASTEXITCODE -ne 0) { throw "powershell 5.1 Get-FileHash missing" }
+          foreach ($tool in 'jom','cmake','ninja','perl','python','nmake','msbuild','git') {
+            where.exe $tool
+            if ($LASTEXITCODE -ne 0) { throw "required Windows build tool missing: $tool" }
+          }
+          # Meson (dav1d, openh264) resolves link.exe by PATH order and
+          # aborts on the GNU one in Git usr\bin. Fail fast here instead
+          # of 15 stages in: first cl/link must be the MSVC ones.
+          foreach ($tool in 'cl','link') {
+            $first = (where.exe $tool | Select-Object -First 1)
+            Write-Host "where $tool -> $first"
+            if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
+          }
 
-      - name: Prune debug symbols before cache save (Windows)
+      - name: Expose GitHub runtime for BuildKit GHA cache (Linux)
+        if: matrix.platform == 'linux'
+        uses: crazy-max/ghaction-github-runtime@v3
+      - name: Restore libraries checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries
+            ${{ runner.temp }}/starkgram-desktop-src/out
+            ~/.cache/pip
+            ~/.cache/pypoetry
+          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-${{ matrix.platform }}-
+            starkgram2-${{ matrix.platform }}-
+            starkgram-${{ matrix.platform }}-
+      - name: Restore app out/ checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-
+          restore-keys: |
+            starkgram3-out-${{ matrix.platform }}-
+            starkgram2-${{ matrix.platform }}-
+            starkgram-${{ matrix.platform }}-
+      - name: Submodules (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          Set-Location "$env:RUNNER_TEMP\starkgram-desktop-src"
+          git submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) { throw "git submodule update failed" }
+      - name: Check restored Windows libraries
+        if: matrix.platform == 'windows'
+        id: libscheck
+        shell: pwsh
+        run: |
+          $present = (Test-Path "$env:RUNNER_TEMP\Libraries") -and ((Get-ChildItem "$env:RUNNER_TEMP\Libraries" -Directory -ErrorAction SilentlyContinue | Measure-Object).Count -gt 3)
+          "present=$($present.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Libraries checkpoint present: $present"
+      - name: Inline prepare Windows libraries (fallback, 150m)
+        if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true'
+        id: inlineprep
+        shell: pwsh
+        run: |
+          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+      - name: Checkpoint libraries cache (Windows)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline
+      - name: Verify inline prepare finished (Windows)
+        if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep.outputs.complete != 'true'
+        shell: pwsh
+        run: |
+          throw "Windows libraries still preparing; checkpoint saved, re-run the workflow to resume."
+      - name: Configure Windows app
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          if (-not $env:TELEGRAM_API_ID -or -not $env:TELEGRAM_API_HASH) { throw "Telegram API secrets missing" }
+          foreach ($tool in 'cl','link') {
+            $first = (where.exe $tool | Select-Object -First 1)
+            if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
+          }
+          Set-Location "$env:RUNNER_TEMP\starkgram-desktop-src\Telegram"
+          cmd /c "configure.bat x64 -D TDESKTOP_API_ID=$env:TELEGRAM_API_ID -D TDESKTOP_API_HASH=$env:TELEGRAM_API_HASH"
+          if ($LASTEXITCODE -ne 0) { throw "configure.bat failed" }
+      - name: Build Windows app slice 1 (150m)
+        if: matrix.platform == 'windows'
+        id: winbuild1
+        shell: pwsh
+        run: |
+          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
+      - name: Prune debug symbols before checkpoint (Windows)
         if: always() && matrix.platform == 'windows'
         shell: pwsh
         run: |
-          # PDB/IPDB/IOBJ are gigabytes, useless in the release and only
-          # force a relink if missing; keep objects/libs for incrementality.
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
           foreach ($root in "$env:RUNNER_TEMP\starkgram-desktop-src\out", "$env:RUNNER_TEMP\Libraries") {
             if (Test-Path $root) {
               Get-ChildItem $root -Recurse -File -Include *.pdb,*.ipdb,*.iobj -ErrorAction SilentlyContinue |
@@ -249,16 +486,116 @@ jobs:
             }
           }
           Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
-      - name: Save build cache (even on failure)
-        if: always() && inputs.mode == 'build'
+      - name: Checkpoint app out/ cache (slice1)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: |
-            ${{ runner.temp }}/starkgram-desktop-src/out
-            ${{ runner.temp }}/Libraries
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram2-${{ matrix.platform }}-${{ hashFiles('patches/**', 'ci/build-desktop-workflow.yml', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice1
+      - name: Build Windows app slice 2 (150m, resume)
+        if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true'
+        id: winbuild2
+        shell: pwsh
+        run: |
+          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
+      - name: Prune debug symbols before checkpoint (Windows)
+        if: always() && matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          foreach ($root in "$env:RUNNER_TEMP\starkgram-desktop-src\out", "$env:RUNNER_TEMP\Libraries") {
+            if (Test-Path $root) {
+              Get-ChildItem $root -Recurse -File -Include *.pdb,*.ipdb,*.iobj -ErrorAction SilentlyContinue |
+                Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
+      - name: Checkpoint app out/ cache (slice2)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice2
+      - name: Verify Windows app built
+        if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true' && steps.winbuild2.outputs.complete != 'true'
+        shell: pwsh
+        run: |
+          throw "Windows app not finished in 2 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
+      - name: Prepare Linux libraries image (BuildKit GHA layer cache)
+        if: matrix.platform == 'linux'
+        id: linuximage
+        shell: bash
+        run: |
+          bash ci/run-sliced.sh 300 'bash ci/prepare-linux-image.sh'
+      - name: Verify Linux libraries image ready
+        if: matrix.platform == 'linux' && steps.linuximage.outputs.complete != 'true'
+        shell: bash
+        run: |
+          echo "Linux libraries image not ready; layers checkpointed in GHA cache, re-run to resume."
+          exit 1
+      - name: Build Linux app slice 1 (150m)
+        if: matrix.platform == 'linux'
+        id: linuxbuild1
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$TELEGRAM_API_ID" && test -n "$TELEGRAM_API_HASH"
+          cd "$RUNNER_TEMP/starkgram-desktop-src"
+          bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 150 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
+          df -h || true
+          du -sh out 2>/dev/null || true
+      - name: Checkpoint app out/ cache (linuxslice1)
+        if: always() && matrix.platform == 'linux'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice1
+      - name: Build Linux app slice 2 (150m, resume)
+        if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true'
+        id: linuxbuild2
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/starkgram-desktop-src"
+          bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 150 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
+          df -h || true
+          du -sh out 2>/dev/null || true
+      - name: Checkpoint app out/ cache (linuxslice2)
+        if: always() && matrix.platform == 'linux'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice2
+      - name: Verify Linux app built
+        if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true' && steps.linuxbuild2.outputs.complete != 'true'
+        shell: bash
+        run: |
+          echo "Linux app not finished in 2 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
+          exit 1
+      - name: Prune old checkpoints (keep newest 2 per group, drop legacy)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          # 10GB repo cache quota: without pruning, every checkpoint save
+          # evicts something else (possibly the other platform). Keep the
+          # newest 2 starkgram3 checkpoints per group; legacy starkgram2-/
+          # starkgram- archives are deleted only here, after a new-format
+          # checkpoint has been saved in this job.
+          for group in "starkgram3-libs-$PLATFORM-" "starkgram3-out-$PLATFORM-"; do
+            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[2:][] | .id" 2>/dev/null | while read -r id; do
+              [ -n "$id" ] && gh cache delete "$id" || true
+            done
+          done
+          gh cache list --limit 100 --json id,key --jq ".[] | select(.key | startswith(\"starkgram2-$PLATFORM-\") or startswith(\"starkgram-$PLATFORM-\")) | .id" 2>/dev/null | while read -r id; do
+            [ -n "$id" ] && gh cache delete "$id" || true
+          done
+          gh cache list --limit 20 || true
       - name: Package release asset
         shell: bash
         run: |
