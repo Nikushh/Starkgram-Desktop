@@ -8,6 +8,10 @@ param(
   [Parameter(Mandatory = $true)][string]$WorkingDirectory,
   [Parameter(Mandatory = $true)][string]$Command
 )
+# A pwsh (PS7) parent leaks its PSModulePath into the powershell 5.1 calls
+# made by prepare.py, which then cannot load Get-FileHash / Expand-Archive.
+# Unset it so 5.1 rebuilds its own default.
+Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
 $proc = Start-Process cmd.exe -ArgumentList '/c', $Command `
   -WorkingDirectory $WorkingDirectory -NoNewWindow -PassThru
 if ($proc.WaitForExit($Minutes * 60 * 1000)) {
