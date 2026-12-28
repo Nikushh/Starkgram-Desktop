@@ -1,0 +1,1186 @@
+diff --git a/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp b/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
+--- a/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
++++ b/Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp
+@@ -3401,6 +3401,44 @@
+ 	// Starkgram: toolbar checks its toggle live, so on/off and the
+ 	// close button work without restarting the chat.
+ 	Starkgram::InstallFormatToolbar(_field.get(), rawTextEdit);
++	// Starkgram: headphones button opens the audio-sticker picker;
++	// the chosen sticker goes through the normal send-files preview.
++	Starkgram::InstallAudioStickerButton(_field.get(), [=](const QString &path) {
++		if (!_history || !_sendAsFileConfirmed) {
++			return;
++		}
++		const auto peer = _history->peer;
++		const auto sendType = (_mode == Mode::Scheduled)
++			? (CanScheduleUntilOnline(peer)
++				? Api::SendType::ScheduledToUser
++				: Api::SendType::Scheduled)
++			: Api::SendType::Normal;
++		auto list = Ui::PreparedList();
++		list.files.push_back(Ui::PreparedFile(path));
++		list.files.back().displayName
++			= u"starkgram-audio-sticker.webm"_q;
++		auto confirmed = [=, callback = _sendAsFileConfirmed](
++				std::shared_ptr<Ui::PreparedBundle> bundle,
++				Api::SendOptions options,
++				FullReplyTo) {
++			callback(std::move(bundle), options);
++		};
++		auto box = Box<SendFilesBox>(SendFilesBoxDescriptor{
++			.show = _show,
++			.list = std::move(list),
++			.caption = TextWithTags{},
++			.toPeer = peer,
++			.limits = DefaultLimitsForPeer(peer),
++			.check = DefaultCheckForPeer(_show, peer),
++			.sendType = sendType,
++			.sendMenuDetails = _sendMenuDetails,
++			.stOverride = &_st,
++			.confirmed = std::move(confirmed),
++			.replyTo = replyingToMessage(),
++		});
++		_sendAsFileBox = box.data();
++		_show->show(std::move(box));
++	});
+ 	rpl::merge(
+ 		_field->scrollTop().changes() | rpl::to_empty,
+ 		base::qt_signal_producer(
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.h b/Telegram/SourceFiles/starkgram/starkgram.h
+--- a/Telegram/SourceFiles/starkgram/starkgram.h
++++ b/Telegram/SourceFiles/starkgram/starkgram.h
+@@ -35,7 +35,16 @@
+ [[nodiscard]] bool IsAudioStickerFilename(const QString &filename);
+ [[nodiscard]] bool IsAudioStickerTag(const QString &key, const QString &value);
+ [[nodiscard]] bool ValidateAudioStickerFile(const QString &path);
+-void ShowAudioStickerAlbums(QWidget *parent);
++void ShowAudioStickerAlbums(
++	QWidget *parent,
++	std::function<void(const QString &path)> sendCallback = nullptr);
++// Standalone create flow (import/record, trim <=3s, preview, save).
++void ShowAudioStickerCreate(QWidget *parent);
++// Floating headphones button above the composer: opens the picker,
++// choosing a sticker sends it in the current chat via sendCallback.
++void InstallAudioStickerButton(
++	QWidget *field,
++	std::function<void(const QString &path)> sendCallback);
+ 
+ // Verified profile badge: recent signal only, never false "not using".
+ void RecordBadgeSignal(qint64 peerId);
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -5,6 +5,16 @@
+ #include "starkgram/data/starkgram_database.h"
+ #include "starkgram/starkgram_settings.h"
+ #include "lang/lang_instance.h"
++#include "media/audio/media_audio_capture.h"
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++#include <libavformat/avformat.h>
++#include <libavutil/channel_layout.h>
++#include <libavutil/imgutils.h>
++#include <libavutil/opt.h>
++#include <libswresample/swresample.h>
++} // extern "C"
+ 
+ #include <QDateTime>
+ #include <QDesktopServices>
+@@ -42,6 +52,10 @@
+ #include <QFileInfo>
+ #include <QTimer>
+ #include <QToolButton>
++#include <QGridLayout>
++#include <QMutex>
++#include <QMutexLocker>
++#include <cmath>
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -216,6 +230,23 @@
+ 	{"format_quote","Citazione (tutto il messaggio)","Quote (whole message)","Цитата (всё сообщение)"},
+ 	{"format_code","Codice (tutto il messaggio)","Code (whole message)","Код (всё сообщение)"},
+ 	{"unlimited_folders_desc","Oltre il limite del server le cartelle extra restano solo su questo dispositivo (Starkgram): non si sincronizzano, non si possono condividere con link e non si perdono al riavvio. Quelle entro il limite si sincronizzano normalmente.","Folders beyond the server limit stay only on this device (Starkgram): they do not sync, cannot be shared by link, and survive restarts. Folders within the limit sync normally.","Папки сверх лимита сервера остаются только на этом устройстве (Starkgram): не синхронизируются, не делятся по ссылке и сохраняются после перезапуска. Папки в пределах лимита синхронизируются как обычно."},
++	{"create_sticker","Crea sticker audio","Create audio sticker","Создать аудио-стикер"},
++	{"sticker_name","Nome sticker","Sticker name","Название стикера"},
++	{"import_audio","Importa audio/video","Import audio/video","Импорт аудио/видео"},
++	{"record_audio","Registra (max 3s)","Record (max 3s)","Записать (макс. 3 с)"},
++	{"stop_record","Ferma registrazione","Stop recording","Остановить запись"},
++	{"recording","Registrazione… %1s / 3s","Recording… %1s / 3s","Запись… %1 с / 3 с"},
++	{"trim_start","Inizio ritaglio: %1s (durata max 3s)","Trim start: %1s (max duration 3s)","Начало обрезки: %1 с (макс. 3 с)"},
++	{"preview","Anteprima","Preview","Предпросмотр"},
++	{"save_sticker","Salva nello album","Save to album","Сохранить в альбом"},
++	{"send_sticker","Invia in chat","Send to chat","Отправить в чат"},
++	{"choose_album","Album","Album","Альбом"},
++	{"sticker_saved","Sticker audio salvato","Audio sticker saved","Аудио-стикер сохранён"},
++	{"sticker_error","Impossibile creare lo sticker audio da questa sorgente","Could not create the audio sticker from this source","Не удалось создать аудио-стикер из этого источника"},
++	{"mic_unavailable","Microfono non disponibile","Microphone unavailable","Микрофон недоступен"},
++	{"source_label","Sorgente: %1","Source: %1","Источник: %1"},
++	{"no_source","Importa un file o registra per iniziare","Import a file or record to start","Импортируйте файл или запишите, чтобы начать"},
++	{"audio_stickers_toggle","Sticker audio Starkgram (cuffie in chat)","Starkgram audio stickers (headphones in chat)","Аудио-стикеры Starkgram (наушники в чате)"},
+ };
+ 
+ QString DataDir() {
+@@ -358,91 +389,918 @@
+ 	return head.contains("STARKGRAM_AUDIO") || head.contains("AYUGRAM_AUDIO");
+ }
+ 
+-void ShowAudioStickerAlbums(QWidget *parent) {
+- const auto path=DataDir()+u"/audio-sticker-albums.json"_q;
+- auto load=[&]{ QFile file(path); auto a=QJsonArray();
+-  if(file.open(QIODevice::ReadOnly)) a=QJsonDocument::fromJson(file.readAll()).array();
+-  if(a.isEmpty()) a.append(QJsonObject{{u"name"_q,u"Starkgram Audio"_q},{u"stickers"_q,QJsonArray()}});
+-  return a; };
+- auto save=[&](const QJsonArray &a){ QFile file(path);
+-  if(file.open(QIODevice::WriteOnly|QIODevice::Truncate)) file.write(QJsonDocument(a).toJson()); };
+- auto albums=load();
++namespace {
++
++// ---- Audio sticker storage (shared by albums, create flow, picker) ----
++QString AudioAlbumsPath() {
++	return DataDir() + u"/audio-sticker-albums.json"_q;
++}
++QJsonArray LoadAudioAlbums() {
++	QFile file(AudioAlbumsPath());
++	auto albums = QJsonArray();
++	if (file.open(QIODevice::ReadOnly)) {
++		albums = QJsonDocument::fromJson(file.readAll()).array();
++	}
++	if (albums.isEmpty()) {
++		albums.append(QJsonObject{
++			{u"name"_q, u"Starkgram Audio"_q},
++			{u"stickers"_q, QJsonArray()}});
++	}
++	return albums;
++}
++void SaveAudioAlbums(const QJsonArray &albums) {
++	QFile file(AudioAlbumsPath());
++	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
++		file.write(QJsonDocument(albums).toJson());
++	}
++}
++QString NewAudioStickerPath() {
++	const auto dir = DataDir() + u"/audio-stickers"_q;
++	QDir().mkpath(dir);
++	return dir + u"/starkgram-audio-sticker-"_q
++		+ QString::number(QDateTime::currentMSecsSinceEpoch())
++		+ u".webm"_q;
++}
++void AddStickerToAlbum(int albumIndex, const QString &path) {
++	auto albums = LoadAudioAlbums();
++	const auto ai = (albumIndex >= 0 && albumIndex < albums.size())
++		? albumIndex : 0;
++	auto album = albums[ai].toObject();
++	auto stickers = album.value(u"stickers"_q).toArray();
++	stickers.append(path);
++	album[u"stickers"_q] = stickers;
++	albums[ai] = album;
++	SaveAudioAlbums(albums);
++}
++QString AudioDialogStyle() {
++	return u"QDialog{background:#171012;color:#FFF3D6;}"
++		"QLabel{color:#FFF3D6;}"
++		"QListWidget{background:#241418;color:#FFF3D6;"
++		"border:1px solid #E8B33C;border-radius:8px;}"
++		"QPushButton{background:#2A171B;color:#FFF3D6;"
++		"border:1px solid #E8B33C;border-radius:8px;"
++		"padding:7px 14px;}"
++		"QPushButton:hover{background:#C1272D;}"
++		"QPushButton:disabled{background:#241418;color:#8A7A6A;}"
++		"QLineEdit,QComboBox{background:#241418;color:#FFF3D6;"
++		"border:1px solid #E8B33C;border-radius:8px;padding:6px;}"
++		"QSlider::groove:horizontal{height:6px;background:#3A2027;"
++		"border-radius:3px;}"
++		"QSlider::handle:horizontal{width:16px;margin:-5px 0;"
++		"border-radius:8px;background:#E8B33C;"
++		"border:2px solid #C1272D;}"
++		"QSlider::sub-page:horizontal{background:#C1272D;"
++		"border-radius:3px;}"_q;
++}
++// Buttons never truncate their label: full text width is the minimum.
++QPushButton *AudioButton(const QString &key, QWidget *parent) {
++	auto *button = new QPushButton(Tr(key), parent);
++	button->setMinimumWidth(button->fontMetrics().horizontalAdvance(
++		button->text()) + 32);
++	button->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
++	return button;
++}
++
++// ---- FFmpeg: probe, decode+trim to PCM, encode VP9+Opus WebM ----
++constexpr auto kAudioRate = 48000;
++constexpr auto kAudioMaxSamples = kAudioRate * 3; // exactly <= 3s
++
++double ProbeAudioDuration(const QString &path) {
++	AVFormatContext *fmt = nullptr;
++	if (avformat_open_input(
++			&fmt, path.toUtf8().constData(), nullptr, nullptr) < 0) {
++		return 0;
++	}
++	double duration = 0;
++	if (avformat_find_stream_info(fmt, nullptr) >= 0
++		&& fmt->duration > 0) {
++		duration = double(fmt->duration) / AV_TIME_BASE;
++	}
++	avformat_close_input(&fmt);
++	return duration;
++}
++
++// Decode the audio stream to mono s16 48kHz, starting at startSec,
++// at most 3 seconds. Empty on failure.
++QByteArray DecodeTrimmedPcm(const QString &path, double startSec) {
++	AVFormatContext *fmt = nullptr;
++	if (avformat_open_input(
++			&fmt, path.toUtf8().constData(), nullptr, nullptr) < 0) {
++		return {};
++	}
++	auto result = QByteArray();
++	AVCodecContext *dec = nullptr;
++	SwrContext *swr = nullptr;
++	AVPacket *packet = av_packet_alloc();
++	AVFrame *frame = av_frame_alloc();
++	AVFrame *converted = av_frame_alloc();
++	const auto cleanup = [&] {
++		av_frame_free(&converted);
++		av_frame_free(&frame);
++		av_packet_free(&packet);
++		swr_free(&swr);
++		avcodec_free_context(&dec);
++		avformat_close_input(&fmt);
++	};
++	if (avformat_find_stream_info(fmt, nullptr) < 0) {
++		cleanup();
++		return {};
++	}
++	const auto streamIndex = av_find_best_stream(
++		fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
++	if (streamIndex < 0) {
++		cleanup();
++		return {};
++	}
++	const auto *stream = fmt->streams[streamIndex];
++	const auto *codec = avcodec_find_decoder(stream->codecpar->codec_id);
++	dec = codec ? avcodec_alloc_context3(codec) : nullptr;
++	if (!dec
++		|| avcodec_parameters_to_context(dec, stream->codecpar) < 0
++		|| avcodec_open2(dec, codec, nullptr) < 0) {
++		cleanup();
++		return {};
++	}
++	AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
++	if (swr_alloc_set_opts2(
++			&swr, &mono, AV_SAMPLE_FMT_S16, kAudioRate,
++			&dec->ch_layout, dec->sample_fmt, dec->sample_rate,
++			0, nullptr) < 0
++		|| swr_init(swr) < 0) {
++		cleanup();
++		return {};
++	}
++	if (startSec > 0) {
++		const auto target = int64_t(startSec * AV_TIME_BASE);
++		avformat_seek_file(fmt, -1, INT64_MIN, target, target, 0);
++		avcodec_flush_buffers(dec);
++	}
++	auto skipSamples = int64_t(0);
++	auto firstPts = true;
++	auto done = false;
++	while (!done && av_read_frame(fmt, packet) >= 0) {
++		if (packet->stream_index != streamIndex) {
++			av_packet_unref(packet);
++			continue;
++		}
++		if (avcodec_send_packet(dec, packet) < 0) {
++			av_packet_unref(packet);
++			continue;
++		}
++		av_packet_unref(packet);
++		while (avcodec_receive_frame(dec, frame) >= 0) {
++			if (firstPts) {
++				firstPts = false;
++				if (frame->pts != AV_NOPTS_VALUE && startSec > 0) {
++					const auto ptsSec = frame->pts
++						* av_q2d(stream->time_base);
++					skipSamples = std::max(int64_t(0), int64_t(
++						(startSec - ptsSec) * kAudioRate));
++				}
++			}
++			converted->format = AV_SAMPLE_FMT_S16;
++			converted->sample_rate = kAudioRate;
++			av_channel_layout_copy(&converted->ch_layout, &mono);
++			if (swr_convert_frame(swr, converted, frame) >= 0
++				&& converted->nb_samples > 0) {
++				auto data = QByteArray(
++					reinterpret_cast<const char*>(converted->data[0]),
++					converted->nb_samples * int(sizeof(int16_t)));
++				if (skipSamples > 0) {
++					const auto skipBytes = int(std::min<int64_t>(
++						skipSamples * int64_t(sizeof(int16_t)),
++						data.size()));
++					data.remove(0, skipBytes);
++					skipSamples -= skipBytes / int(sizeof(int16_t));
++				}
++				result += data;
++				if (result.size()
++					>= kAudioMaxSamples * int(sizeof(int16_t))) {
++					done = true;
++				}
++			}
++			av_frame_unref(converted);
++			av_frame_unref(frame);
++			if (done) {
++				break;
++			}
++		}
++	}
++	result.truncate(kAudioMaxSamples * int(sizeof(int16_t)));
++	cleanup();
++	return result;
++}
++
++bool WriteEncodedPackets(
++		AVFormatContext *fmt,
++		AVCodecContext *enc,
++		AVStream *stream,
++		AVPacket *packet) {
++	while (avcodec_receive_packet(enc, packet) >= 0) {
++		packet->stream_index = stream->index;
++		av_packet_rescale_ts(packet, enc->time_base, stream->time_base);
++		const auto ok = av_interleaved_write_frame(fmt, packet) >= 0;
++		av_packet_unref(packet);
++		if (!ok) {
++			return false;
++		}
++	}
++	return true;
++}
++
++// Encode mono s16 48kHz PCM (<=3s) as a Starkgram audio sticker:
++// WebM, VP9 512x512 red/gold disc + Opus, STARKGRAM_AUDIO=1 marker.
++bool EncodeAudioStickerWebm(
++		const QByteArray &pcm,
++		const QString &destPath,
++		const QString &title) {
++	const auto samples = std::min(
++		int(pcm.size() / int(sizeof(int16_t))), kAudioMaxSamples);
++	if (samples <= 0) {
++		return false;
++	}
++	AVFormatContext *fmt = nullptr;
++	if (avformat_alloc_output_context2(
++			&fmt, nullptr, "webm",
++			destPath.toUtf8().constData()) < 0 || !fmt) {
++		return false;
++	}
++	AVCodecContext *videoEnc = nullptr;
++	AVCodecContext *audioEnc = nullptr;
++	AVPacket *packet = av_packet_alloc();
++	AVFrame *videoFrame = av_frame_alloc();
++	AVFrame *audioFrame = av_frame_alloc();
++	auto ok = false;
++	const auto cleanup = [&] {
++		av_frame_free(&audioFrame);
++		av_frame_free(&videoFrame);
++		av_packet_free(&packet);
++		avcodec_free_context(&audioEnc);
++		avcodec_free_context(&videoEnc);
++		if (fmt) {
++			if (fmt->pb) {
++				avio_closep(&fmt->pb);
++			}
++			avformat_free_context(fmt);
++		}
++		if (!ok) {
++			QFile::remove(destPath);
++		}
++	};
++	const auto *videoCodec = avcodec_find_encoder_by_name("libvpx-vp9");
++	const auto *audioCodec = avcodec_find_encoder(AV_CODEC_ID_OPUS);
++	if (!videoCodec || !audioCodec) {
++		cleanup();
++		return false;
++	}
++	auto *videoStream = avformat_new_stream(fmt, nullptr);
++	auto *audioStream = avformat_new_stream(fmt, nullptr);
++	videoEnc = avcodec_alloc_context3(videoCodec);
++	audioEnc = avcodec_alloc_context3(audioCodec);
++	if (!videoStream || !audioStream || !videoEnc || !audioEnc) {
++		cleanup();
++		return false;
++	}
++	videoEnc->width = 512;
++	videoEnc->height = 512;
++	videoEnc->pix_fmt = AV_PIX_FMT_YUVA420P;
++	videoEnc->time_base = AVRational{1, 10};
++	videoEnc->framerate = AVRational{10, 1};
++	videoEnc->bit_rate = 200000;
++	videoEnc->gop_size = 30;
++	av_opt_set(videoEnc->priv_data, "deadline", "realtime", 0);
++	av_opt_set(videoEnc->priv_data, "cpu-used", "4", 0);
++	av_opt_set_int(videoEnc->priv_data, "crf", 30, 0);
++	audioEnc->sample_fmt = AV_SAMPLE_FMT_FLTP;
++	audioEnc->sample_rate = kAudioRate;
++	audioEnc->bit_rate = 64000;
++	audioEnc->time_base = AVRational{1, kAudioRate};
++	av_channel_layout_default(&audioEnc->ch_layout, 1);
++	if (fmt->oformat->flags & AVFMT_GLOBALHEADER) {
++		videoEnc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
++		audioEnc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
++	}
++	if (avcodec_open2(videoEnc, videoCodec, nullptr) < 0
++		|| avcodec_open2(audioEnc, audioCodec, nullptr) < 0
++		|| avcodec_parameters_from_context(
++			videoStream->codecpar, videoEnc) < 0
++		|| avcodec_parameters_from_context(
++			audioStream->codecpar, audioEnc) < 0) {
++		cleanup();
++		return false;
++	}
++	videoStream->time_base = videoEnc->time_base;
++	audioStream->time_base = audioEnc->time_base;
++	av_dict_set(&fmt->metadata, "STARKGRAM_AUDIO", "1", 0);
++	if (!title.trimmed().isEmpty()) {
++		av_dict_set(
++			&fmt->metadata, "title",
++			title.trimmed().toUtf8().constData(), 0);
++	}
++	if (avio_open(
++			&fmt->pb, destPath.toUtf8().constData(),
++			AVIO_FLAG_WRITE) < 0
++		|| avformat_write_header(fmt, nullptr) < 0) {
++		cleanup();
++		return false;
++	}
++	// Static red/gold disc frame (transparent outside the disc).
++	videoFrame->format = videoEnc->pix_fmt;
++	videoFrame->width = 512;
++	videoFrame->height = 512;
++	if (av_frame_get_buffer(videoFrame, 0) < 0) {
++		cleanup();
++		return false;
++	}
++	for (auto y = 0; y < 512; ++y) {
++		for (auto x = 0; x < 512; ++x) {
++			const auto dx = x - 256;
++			const auto dy = y - 256;
++			const auto dist = std::sqrt(double(dx * dx + dy * dy));
++			const auto t = double(x + y) / 1024.0;
++			// Red (#C1272D) to gold (#E8B33C) in BT.601 YUV.
++			const auto r = 193 + int((232 - 193) * t);
++			const auto g = 39 + int((179 - 39) * t);
++			const auto b = 45 + int((60 - 45) * t);
++			const auto yy = std::clamp(
++				int(0.299 * r + 0.587 * g + 0.114 * b), 0, 255);
++			videoFrame->data[0][y * videoFrame->linesize[0] + x]
++				= uint8_t(yy);
++			videoFrame->data[3][y * videoFrame->linesize[3] + x]
++				= (dist <= 240) ? 255 : 0;
++			if ((x % 2 == 0) && (y % 2 == 0)) {
++				const auto u = std::clamp(
++					int(128 - 0.168736 * r - 0.331264 * g + 0.5 * b),
++					0, 255);
++				const auto v = std::clamp(
++					int(128 + 0.5 * r - 0.418688 * g - 0.081312 * b),
++					0, 255);
++				videoFrame->data[1][(y / 2) * videoFrame->linesize[1]
++					+ x / 2] = uint8_t(u);
++				videoFrame->data[2][(y / 2) * videoFrame->linesize[2]
++					+ x / 2] = uint8_t(v);
++			}
++		}
++	}
++	const auto videoFrames = std::max(
++		1, int(std::ceil(samples / double(kAudioRate) * 10)));
++	for (auto i = 0; i < videoFrames; ++i) {
++		videoFrame->pts = i;
++		if (avcodec_send_frame(videoEnc, videoFrame) < 0
++			|| !WriteEncodedPackets(fmt, videoEnc, videoStream, packet)) {
++			cleanup();
++			return false;
++		}
++	}
++	avcodec_send_frame(videoEnc, nullptr);
++	if (!WriteEncodedPackets(fmt, videoEnc, videoStream, packet)) {
++		cleanup();
++		return false;
++	}
++	const auto *pcmData = reinterpret_cast<const int16_t*>(pcm.constData());
++	for (auto offset = 0; offset < samples; offset += 960) {
++		const auto count = std::min(960, samples - offset);
++		audioFrame->format = audioEnc->sample_fmt;
++		audioFrame->sample_rate = kAudioRate;
++		audioFrame->nb_samples = count;
++		av_channel_layout_copy(&audioFrame->ch_layout, &audioEnc->ch_layout);
++		if (av_frame_get_buffer(audioFrame, 0) < 0) {
++			cleanup();
++			return false;
++		}
++		auto *out = reinterpret_cast<float*>(audioFrame->data[0]);
++		for (auto i = 0; i < count; ++i) {
++			out[i] = pcmData[offset + i] / 32768.0f;
++		}
++		audioFrame->pts = offset;
++		const auto sent = avcodec_send_frame(audioEnc, audioFrame);
++		av_frame_unref(audioFrame);
++		if (sent < 0
++			|| !WriteEncodedPackets(fmt, audioEnc, audioStream, packet)) {
++			cleanup();
++			return false;
++		}
++	}
++	avcodec_send_frame(audioEnc, nullptr);
++	ok = WriteEncodedPackets(fmt, audioEnc, audioStream, packet)
++		&& av_write_trailer(fmt) >= 0;
++	cleanup();
++	return ok && ValidateAudioStickerFile(destPath);
++}
++
++// Create dialog: import or record, trim start (<=3s), preview, save.
++// Returns saved sticker path, or empty if cancelled.
++QString RunAudioStickerCreate(QWidget *parent, int albumIndex) {
+ 	QDialog dialog(parent ? parent->window() : nullptr);
+-	dialog.setWindowTitle(Tr(u"audio_albums"_q)); dialog.resize(560,520);
++	dialog.setWindowTitle(Tr(u"create_sticker"_q));
+ 	dialog.setModal(true);
+ 	dialog.setWindowFlags(dialog.windowFlags()
+ 		| Qt::WindowCloseButtonHint);
+-	dialog.setStyleSheet(u"QDialog{background:#171012;color:#FFF3D6;}"
+-		"QListWidget{background:#241418;color:#FFF3D6;"
+-		"border:1px solid #E8B33C;border-radius:8px;}"
+-		"QPushButton{background:#2A171B;color:#FFF3D6;"
+-		"border:1px solid #E8B33C;border-radius:8px;padding:6px 12px;}"
+-		"QPushButton:hover{background:#C1272D;}"_q);
+- auto *layout=new QVBoxLayout(&dialog); auto *list=new QListWidget(&dialog); layout->addWidget(list);
+- auto refresh=[&]{ list->clear();
+-  for(int ai=0;ai<albums.size();++ai){ const auto album=albums[ai].toObject();
+-   auto *head=new QListWidgetItem(u"📁 "_q+album.value(u"name"_q).toString(),list);
+-   head->setData(Qt::UserRole,ai); head->setData(Qt::UserRole+1,-1);
+-   const auto stickers=album.value(u"stickers"_q).toArray();
+-   for(int si=0;si<stickers.size();++si){
+-    auto *i=new QListWidgetItem(u"  🎧 "_q+stickers[si].toString(),list);
+-    i->setData(Qt::UserRole,ai); i->setData(Qt::UserRole+1,si); } } };
+- refresh();
+- auto *row=new QHBoxLayout(); layout->addLayout(row);
+- auto addBtn=[&](const QString &key){ auto *b=new QPushButton(Tr(key),&dialog); row->addWidget(b); return b; };
+- auto *create=addBtn(u"create_album"_q); auto *rename=addBtn(u"rename_album"_q);
+- auto *delAlbum=addBtn(u"delete_album"_q); auto *importBtn=addBtn(u"import_sticker"_q);
+- auto *row2=new QHBoxLayout(); layout->addLayout(row2);
+- auto addBtn2=[&](const QString &key){ auto *b=new QPushButton(Tr(key),&dialog); row2->addWidget(b); return b; };
+- auto *play=addBtn2(u"play_sticker"_q); auto *move=addBtn2(u"move_sticker"_q);
+- auto *delSticker=addBtn2(u"delete_sticker"_q);
+-	auto *back=addBtn2(u"back"_q);
+- auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog); layout->addWidget(buttons);
+- auto cur=[&]{ const auto *i=list->currentItem();
+-  return i?QPair<int,int>(i->data(Qt::UserRole).toInt(),i->data(Qt::UserRole+1).toInt()):QPair<int,int>(-1,-1); };
+- QObject::connect(create,&QPushButton::clicked,&dialog,[&]{ bool ok=false;
+-  const auto name=QInputDialog::getText(&dialog,Tr(u"create_album"_q),Tr(u"create_album"_q),QLineEdit::Normal,QString(),&ok);
+-  if(ok&&!name.trimmed().isEmpty()){ albums.append(QJsonObject{{u"name"_q,name.trimmed()},{u"stickers"_q,QJsonArray()}}); save(albums); refresh(); } });
+- QObject::connect(rename,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0) return; bool ok=false;
+-  auto album=albums[c.first].toObject();
+-  const auto name=QInputDialog::getText(&dialog,Tr(u"rename_album"_q),Tr(u"rename_album"_q),QLineEdit::Normal,album.value(u"name"_q).toString(),&ok);
+-  if(ok&&!name.trimmed().isEmpty()){ album[u"name"_q]=name.trimmed(); albums[c.first]=album; save(albums); refresh(); } });
+- QObject::connect(delAlbum,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||albums.size()<=1) return;
+-  if(QMessageBox::question(&dialog,u"Starkgram"_q,Tr(u"confirm_delete"_q))!=QMessageBox::Yes) return;
+-  albums.removeAt(c.first); save(albums); refresh(); });
+- QObject::connect(importBtn,&QPushButton::clicked,&dialog,[&]{
+-  const auto file=QFileDialog::getOpenFileName(&dialog,Tr(u"import_sticker"_q),QString(),u"WebM (*.webm)"_q);
+-  if(file.isEmpty()) return;
+-  if(!ValidateAudioStickerFile(file)){ QMessageBox::warning(&dialog,u"Starkgram"_q,Tr(u"invalid_sticker"_q)); return; }
+-  const auto c=cur(); const auto ai=c.first>=0?c.first:0;
+-  const auto destDir=DataDir()+u"/audio-stickers"_q; QDir().mkpath(destDir);
+-  const auto dest=destDir+u"/starkgram-audio-sticker-"_q+QString::number(QDateTime::currentMSecsSinceEpoch())+u".webm"_q;
+-  if(!QFile::copy(file,dest)){ QMessageBox::warning(&dialog,u"Starkgram"_q,Tr(u"invalid_sticker"_q)); return; }
+-  auto album=albums[ai].toObject(); auto stickers=album.value(u"stickers"_q).toArray();
+-  stickers.append(dest); album[u"stickers"_q]=stickers; albums[ai]=album; save(albums); refresh(); });
+- QObject::connect(play,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||c.second<0) return;
+-  const auto path2=albums[c.first].toObject().value(u"stickers"_q).toArray()[c.second].toString();
+-  if(ValidateAudioStickerFile(path2)) QDesktopServices::openUrl(QUrl::fromLocalFile(path2)); });
+- QObject::connect(move,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||c.second<0) return;
+-  QStringList names; for(const auto &a:albums) names<<a.toObject().value(u"name"_q).toString();
+-  bool ok=false; const auto chosen=QInputDialog::getItem(&dialog,Tr(u"move_sticker"_q),Tr(u"move_sticker"_q),names,c.first,false,&ok);
+-  const auto target=names.indexOf(chosen); if(!ok||target<0||target==c.first) return;
+-  auto from=albums[c.first].toObject(); auto fs=from.value(u"stickers"_q).toArray();
+-  const auto sticker=fs[c.second]; fs.removeAt(c.second); from[u"stickers"_q]=fs; albums[c.first]=from;
+-  auto to=albums[target].toObject(); auto ts=to.value(u"stickers"_q).toArray();
+-  ts.append(sticker); to[u"stickers"_q]=ts; albums[target]=to; save(albums); refresh(); });
+- QObject::connect(delSticker,&QPushButton::clicked,&dialog,[&]{ const auto c=cur(); if(c.first<0||c.second<0) return;
+-  if(QMessageBox::question(&dialog,u"Starkgram"_q,Tr(u"confirm_delete"_q))!=QMessageBox::Yes) return;
+-  auto album=albums[c.first].toObject(); auto stickers=album.value(u"stickers"_q).toArray();
+-  QFile::remove(stickers[c.second].toString()); stickers.removeAt(c.second);
+-  album[u"stickers"_q]=stickers; albums[c.first]=album; save(albums); refresh(); });
+-	QObject::connect(back,&QPushButton::clicked,&dialog,&QDialog::reject);
+-	QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+-	QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
++	dialog.setStyleSheet(AudioDialogStyle());
++	dialog.resize(640, 460);
++	auto *layout = new QVBoxLayout(&dialog);
++	auto *nameEdit = new QLineEdit(&dialog);
++	nameEdit->setPlaceholderText(Tr(u"sticker_name"_q));
++	layout->addWidget(nameEdit);
++	auto *albumBox = new QComboBox(&dialog);
++	{
++		const auto albums = LoadAudioAlbums();
++		for (const auto &album : albums) {
++			albumBox->addItem(album.toObject().value(u"name"_q).toString());
++		}
++		albumBox->setCurrentIndex(std::clamp(
++			albumIndex, 0, std::max(0, int(albums.size()) - 1)));
++	}
++	auto *albumRow = new QHBoxLayout();
++	auto *albumLabel = new QLabel(Tr(u"choose_album"_q), &dialog);
++	albumLabel->setWordWrap(true);
++	albumRow->addWidget(albumLabel);
++	albumRow->addWidget(albumBox, 1);
++	layout->addLayout(albumRow);
++	auto *sourceLabel = new QLabel(Tr(u"no_source"_q), &dialog);
++	sourceLabel->setWordWrap(true);
++	layout->addWidget(sourceLabel);
++	auto *trimLabel = new QLabel(&dialog);
++	trimLabel->setWordWrap(true);
++	layout->addWidget(trimLabel);
++	auto *trimSlider = new QSlider(Qt::Horizontal, &dialog);
++	trimSlider->setRange(0, 0);
++	layout->addWidget(trimSlider);
++
++	auto sourcePath = QString();
++	auto sourceDuration = 0.0;
++	auto recordedPcm = QByteArray();
++	auto recording = false;
++	auto recordMutex = std::make_shared<QMutex>();
++	auto recordBuffer = std::make_shared<QByteArray>();
++	auto savedPath = QString();
++
++	auto *grid = new QGridLayout();
++	layout->addLayout(grid);
++	auto *importBtn = AudioButton(u"import_audio"_q, &dialog);
++	auto *recordBtn = AudioButton(u"record_audio"_q, &dialog);
++	auto *previewBtn = AudioButton(u"preview"_q, &dialog);
++	auto *saveBtn = AudioButton(u"save_sticker"_q, &dialog);
++	auto *backBtn = AudioButton(u"back"_q, &dialog);
++	grid->addWidget(importBtn, 0, 0);
++	grid->addWidget(recordBtn, 0, 1);
++	grid->addWidget(previewBtn, 1, 0);
++	grid->addWidget(saveBtn, 1, 1);
++	layout->addWidget(backBtn);
++	layout->addStretch(1);
++
++	const auto refreshState = [&] {
++		const auto hasSource = !sourcePath.isEmpty()
++			|| !recordedPcm.isEmpty();
++		previewBtn->setEnabled(hasSource && !recording);
++		saveBtn->setEnabled(hasSource && !recording);
++		recordBtn->setText(Tr(recording
++			? u"stop_record"_q : u"record_audio"_q));
++		const auto start = trimSlider->value() / 10.0;
++		trimLabel->setText(Tr(u"trim_start"_q).arg(
++			QString::number(start, 'f', 1)));
++	};
++	QObject::connect(
++		trimSlider, &QSlider::valueChanged, &dialog,
++		[&](int) { refreshState(); });
++	QObject::connect(importBtn, &QPushButton::clicked, &dialog, [&] {
++		const auto file = QFileDialog::getOpenFileName(
++			&dialog, Tr(u"import_audio"_q), QString(),
++			u"Audio/Video (*.mp3 *.m4a *.aac *.ogg *.opus *.wav "
++			"*.flac *.webm *.mp4 *.mov *.mkv);;All (*)"_q);
++		if (file.isEmpty()) {
++			return;
++		}
++		const auto duration = ProbeAudioDuration(file);
++		if (duration <= 0) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"sticker_error"_q));
++			return;
++		}
++		sourcePath = file;
++		sourceDuration = duration;
++		recordedPcm.clear();
++		trimSlider->setRange(
++			0, std::max(0, int((duration - 0.1) * 10)));
++		trimSlider->setValue(0);
++		sourceLabel->setText(Tr(u"source_label"_q).arg(
++			QFileInfo(file).fileName()
++			+ u" ("_q + QString::number(duration, 'f', 1) + u"s)"_q));
++		refreshState();
++	});
++	auto *recordTimer = new QTimer(&dialog);
++	recordTimer->setInterval(100);
++	auto recordElapsed = 0;
++	const auto stopRecording = [&] {
++		if (!recording) {
++			return;
++		}
++		recording = false;
++		recordTimer->stop();
++		if (const auto *capture = Media::Capture::instance()) {
++			const_cast<Media::Capture::Instance*>(capture)->stop();
++		}
++		// Let the last capture chunk land before reading the buffer.
++		QTimer::singleShot(200, &dialog, [&] {
++			QMutexLocker lock(recordMutex.get());
++			recordedPcm = *recordBuffer;
++			recordedPcm.truncate(
++				kAudioMaxSamples * int(sizeof(int16_t)));
++			sourcePath.clear();
++			sourceDuration = recordedPcm.size()
++				/ double(sizeof(int16_t)) / kAudioRate;
++			trimSlider->setRange(0, 0);
++			trimSlider->setValue(0);
++			sourceLabel->setText(Tr(u"source_label"_q).arg(
++				Tr(u"record_audio"_q) + u" ("_q
++				+ QString::number(sourceDuration, 'f', 1) + u"s)"_q));
++			refreshState();
++		});
++		refreshState();
++	};
++	QObject::connect(recordTimer, &QTimer::timeout, &dialog, [&] {
++		recordElapsed += 100;
++		sourceLabel->setText(Tr(u"recording"_q).arg(
++			QString::number(recordElapsed / 1000.0, 'f', 1)));
++		if (recordElapsed >= 3000) {
++			stopRecording();
++		}
++	});
++	QObject::connect(recordBtn, &QPushButton::clicked, &dialog, [&] {
++		if (recording) {
++			stopRecording();
++			return;
++		}
++		auto *capture = Media::Capture::instance();
++		if (!capture || capture->started()) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"mic_unavailable"_q));
++			return;
++		}
++		capture->check();
++		if (!capture->available()) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"mic_unavailable"_q));
++			return;
++		}
++		{
++			QMutexLocker lock(recordMutex.get());
++			recordBuffer->clear();
++		}
++		recording = true;
++		recordElapsed = 0;
++		capture->start([recordMutex, recordBuffer](
++				Media::Capture::Chunk chunk) {
++			QMutexLocker lock(recordMutex.get());
++			if (recordBuffer->size()
++				< kAudioMaxSamples * int(sizeof(int16_t))) {
++				*recordBuffer += chunk.samples;
++			}
++		});
++		recordTimer->start();
++		refreshState();
++	});
++	const auto buildTemp = [&]() -> QString {
++		auto pcm = recordedPcm;
++		if (!sourcePath.isEmpty()) {
++			pcm = DecodeTrimmedPcm(
++				sourcePath, trimSlider->value() / 10.0);
++		}
++		if (pcm.isEmpty()) {
++			return {};
++		}
++		const auto dest = NewAudioStickerPath();
++		return EncodeAudioStickerWebm(pcm, dest, nameEdit->text())
++			? dest : QString();
++	};
++	QObject::connect(previewBtn, &QPushButton::clicked, &dialog, [&] {
++		const auto temp = buildTemp();
++		if (temp.isEmpty()) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"sticker_error"_q));
++			return;
++		}
++		QDesktopServices::openUrl(QUrl::fromLocalFile(temp));
++		QTimer::singleShot(15000, &dialog, [temp] {
++			QFile::remove(temp);
++		});
++	});
++	QObject::connect(saveBtn, &QPushButton::clicked, &dialog, [&] {
++		const auto dest = buildTemp();
++		if (dest.isEmpty()) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"sticker_error"_q));
++			return;
++		}
++		AddStickerToAlbum(albumBox->currentIndex(), dest);
++		savedPath = dest;
++		dialog.accept();
++	});
++	QObject::connect(backBtn, &QPushButton::clicked, &dialog, [&] {
++		stopRecording();
++		dialog.reject();
++	});
++	refreshState();
++	dialog.exec();
++	if (recording) {
++		stopRecording();
++	}
++	return savedPath;
++}
++
++} // namespace
++
++void ShowAudioStickerCreate(QWidget *parent) {
++	if (!RunAudioStickerCreate(parent, 0).isEmpty()) {
++		QMessageBox::information(
++			parent ? parent->window() : nullptr,
++			u"Starkgram"_q, Tr(u"sticker_saved"_q));
++	}
++}
++
++void ShowAudioStickerAlbums(
++		QWidget *parent,
++		std::function<void(const QString &path)> sendCallback) {
++	auto albums = LoadAudioAlbums();
++	QDialog dialog(parent ? parent->window() : nullptr);
++	dialog.setWindowTitle(Tr(u"audio_albums"_q));
++	dialog.resize(760, 560);
++	dialog.setMinimumWidth(640);
++	dialog.setModal(true);
++	dialog.setWindowFlags(dialog.windowFlags()
++		| Qt::WindowCloseButtonHint);
++	dialog.setStyleSheet(AudioDialogStyle());
++	auto *layout = new QVBoxLayout(&dialog);
++	auto *list = new QListWidget(&dialog);
++	list->setWordWrap(true);
++	list->setTextElideMode(Qt::ElideNone);
++	list->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
++	layout->addWidget(list);
++	const auto refresh = [&] {
++		albums = LoadAudioAlbums();
++		list->clear();
++		for (auto ai = 0; ai < albums.size(); ++ai) {
++			const auto album = albums[ai].toObject();
++			auto *head = new QListWidgetItem(
++				u"📁 "_q + album.value(u"name"_q).toString(), list);
++			head->setData(Qt::UserRole, ai);
++			head->setData(Qt::UserRole + 1, -1);
++			const auto stickers = album.value(u"stickers"_q).toArray();
++			for (auto si = 0; si < stickers.size(); ++si) {
++				const auto path = stickers[si].toString();
++				auto *item = new QListWidgetItem(
++					u"  🎧 "_q + QFileInfo(path).fileName(), list);
++				item->setToolTip(path);
++				item->setData(Qt::UserRole, ai);
++				item->setData(Qt::UserRole + 1, si);
++			}
++		}
++	};
++	refresh();
++	// Two-column grid: labels keep their full width, never truncated.
++	auto *grid = new QGridLayout();
++	layout->addLayout(grid);
++	auto *createSticker = AudioButton(u"create_sticker"_q, &dialog);
++	auto *createAlbum = AudioButton(u"create_album"_q, &dialog);
++	auto *rename = AudioButton(u"rename_album"_q, &dialog);
++	auto *delAlbum = AudioButton(u"delete_album"_q, &dialog);
++	auto *importBtn = AudioButton(u"import_sticker"_q, &dialog);
++	auto *play = AudioButton(u"play_sticker"_q, &dialog);
++	auto *move = AudioButton(u"move_sticker"_q, &dialog);
++	auto *delSticker = AudioButton(u"delete_sticker"_q, &dialog);
++	auto *send = AudioButton(u"send_sticker"_q, &dialog);
++	auto *back = AudioButton(u"back"_q, &dialog);
++	grid->addWidget(createSticker, 0, 0);
++	grid->addWidget(createAlbum, 0, 1);
++	grid->addWidget(rename, 1, 0);
++	grid->addWidget(delAlbum, 1, 1);
++	grid->addWidget(importBtn, 2, 0);
++	grid->addWidget(play, 2, 1);
++	grid->addWidget(move, 3, 0);
++	grid->addWidget(delSticker, 3, 1);
++	if (sendCallback) {
++		grid->addWidget(send, 4, 0);
++		grid->addWidget(back, 4, 1);
++	} else {
++		send->hide();
++		grid->addWidget(back, 4, 0);
++	}
++	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
++	layout->addWidget(buttons);
++	const auto cur = [&] {
++		const auto *item = list->currentItem();
++		return item
++			? QPair<int, int>(
++				item->data(Qt::UserRole).toInt(),
++				item->data(Qt::UserRole + 1).toInt())
++			: QPair<int, int>(-1, -1);
++	};
++	const auto selectedPath = [&]() -> QString {
++		const auto c = cur();
++		if (c.first < 0 || c.second < 0) {
++			return {};
++		}
++		return albums[c.first].toObject()
++			.value(u"stickers"_q).toArray()[c.second].toString();
++	};
++	QObject::connect(createSticker, &QPushButton::clicked, &dialog, [&] {
++		const auto c = cur();
++		if (!RunAudioStickerCreate(
++				&dialog, c.first >= 0 ? c.first : 0).isEmpty()) {
++			refresh();
++		}
++	});
++	QObject::connect(createAlbum, &QPushButton::clicked, &dialog, [&] {
++		auto ok = false;
++		const auto name = QInputDialog::getText(
++			&dialog, Tr(u"create_album"_q), Tr(u"create_album"_q),
++			QLineEdit::Normal, QString(), &ok);
++		if (ok && !name.trimmed().isEmpty()) {
++			albums.append(QJsonObject{
++				{u"name"_q, name.trimmed()},
++				{u"stickers"_q, QJsonArray()}});
++			SaveAudioAlbums(albums);
++			refresh();
++		}
++	});
++	QObject::connect(rename, &QPushButton::clicked, &dialog, [&] {
++		const auto c = cur();
++		if (c.first < 0) {
++			return;
++		}
++		auto ok = false;
++		auto album = albums[c.first].toObject();
++		const auto name = QInputDialog::getText(
++			&dialog, Tr(u"rename_album"_q), Tr(u"rename_album"_q),
++			QLineEdit::Normal, album.value(u"name"_q).toString(), &ok);
++		if (ok && !name.trimmed().isEmpty()) {
++			album[u"name"_q] = name.trimmed();
++			albums[c.first] = album;
++			SaveAudioAlbums(albums);
++			refresh();
++		}
++	});
++	QObject::connect(delAlbum, &QPushButton::clicked, &dialog, [&] {
++		const auto c = cur();
++		if (c.first < 0 || albums.size() <= 1) {
++			return;
++		}
++		if (QMessageBox::question(
++				&dialog, u"Starkgram"_q,
++				Tr(u"confirm_delete"_q)) != QMessageBox::Yes) {
++			return;
++		}
++		albums.removeAt(c.first);
++		SaveAudioAlbums(albums);
++		refresh();
++	});
++	QObject::connect(importBtn, &QPushButton::clicked, &dialog, [&] {
++		const auto file = QFileDialog::getOpenFileName(
++			&dialog, Tr(u"import_sticker"_q), QString(),
++			u"WebM (*.webm)"_q);
++		if (file.isEmpty()) {
++			return;
++		}
++		if (!ValidateAudioStickerFile(file)) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"invalid_sticker"_q));
++			return;
++		}
++		const auto dest = NewAudioStickerPath();
++		if (!QFile::copy(file, dest)) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"invalid_sticker"_q));
++			return;
++		}
++		const auto c = cur();
++		AddStickerToAlbum(c.first >= 0 ? c.first : 0, dest);
++		refresh();
++	});
++	QObject::connect(play, &QPushButton::clicked, &dialog, [&] {
++		const auto path = selectedPath();
++		if (!path.isEmpty() && ValidateAudioStickerFile(path)) {
++			QDesktopServices::openUrl(QUrl::fromLocalFile(path));
++		}
++	});
++	QObject::connect(move, &QPushButton::clicked, &dialog, [&] {
++		const auto c = cur();
++		if (c.first < 0 || c.second < 0) {
++			return;
++		}
++		auto names = QStringList();
++		for (const auto &album : albums) {
++			names << album.toObject().value(u"name"_q).toString();
++		}
++		auto ok = false;
++		const auto chosen = QInputDialog::getItem(
++			&dialog, Tr(u"move_sticker"_q), Tr(u"move_sticker"_q),
++			names, c.first, false, &ok);
++		const auto target = int(names.indexOf(chosen));
++		if (!ok || target < 0 || target == c.first) {
++			return;
++		}
++		auto from = albums[c.first].toObject();
++		auto fromStickers = from.value(u"stickers"_q).toArray();
++		const auto sticker = fromStickers[c.second];
++		fromStickers.removeAt(c.second);
++		from[u"stickers"_q] = fromStickers;
++		albums[c.first] = from;
++		auto to = albums[target].toObject();
++		auto toStickers = to.value(u"stickers"_q).toArray();
++		toStickers.append(sticker);
++		to[u"stickers"_q] = toStickers;
++		albums[target] = to;
++		SaveAudioAlbums(albums);
++		refresh();
++	});
++	QObject::connect(delSticker, &QPushButton::clicked, &dialog, [&] {
++		const auto c = cur();
++		if (c.first < 0 || c.second < 0) {
++			return;
++		}
++		if (QMessageBox::question(
++				&dialog, u"Starkgram"_q,
++				Tr(u"confirm_delete"_q)) != QMessageBox::Yes) {
++			return;
++		}
++		auto album = albums[c.first].toObject();
++		auto stickers = album.value(u"stickers"_q).toArray();
++		QFile::remove(stickers[c.second].toString());
++		stickers.removeAt(c.second);
++		album[u"stickers"_q] = stickers;
++		albums[c.first] = album;
++		SaveAudioAlbums(albums);
++		refresh();
++	});
++	const auto sendSelected = [&] {
++		const auto path = selectedPath();
++		if (!path.isEmpty() && sendCallback
++			&& ValidateAudioStickerFile(path)) {
++			dialog.accept();
++			sendCallback(path);
++		}
++	};
++	QObject::connect(send, &QPushButton::clicked, &dialog, sendSelected);
++	QObject::connect(
++		list, &QListWidget::itemDoubleClicked, &dialog,
++		[&](QListWidgetItem *) { sendSelected(); });
++	QObject::connect(back, &QPushButton::clicked,
++		&dialog, &QDialog::reject);
++	QObject::connect(buttons, &QDialogButtonBox::rejected,
++		&dialog, &QDialog::reject);
++	QObject::connect(buttons, &QDialogButtonBox::accepted,
++		&dialog, &QDialog::accept);
+ 	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
+ 		close->setText(Tr(u"close"_q));
++		close->setMinimumWidth(
++			close->fontMetrics().horizontalAdvance(close->text()) + 32);
+ 	}
+ 	dialog.exec();
++}
++
++void InstallAudioStickerButton(
++		QWidget *field,
++		std::function<void(const QString &path)> sendCallback) {
++	if (!field || !field->parentWidget()) {
++		return;
++	}
++	auto *parent = field->parentWidget();
++	if (parent->findChild<QPushButton*>(
++			u"starkgramAudioStickerButton"_q,
++			Qt::FindDirectChildrenOnly)) {
++		return;
++	}
++	auto *button = new QPushButton(u"🎧"_q, parent);
++	button->setObjectName(u"starkgramAudioStickerButton"_q);
++	button->setToolTip(Tr(u"audio_albums"_q));
++	button->setFocusPolicy(Qt::NoFocus);
++	button->setFixedSize(36, 36);
++	button->setStyleSheet(
++		u"QPushButton{background:#2A171B;color:#FFF3D6;"
++		"border:1px solid #E8B33C;border-radius:18px;font-size:16px;}"
++		"QPushButton:hover{background:#C1272D;}"_q);
++	QObject::connect(button, &QPushButton::clicked, button, [=] {
++		ShowAudioStickerAlbums(button, sendCallback);
++	});
++	auto *timer = new QTimer(button);
++	timer->setInterval(250);
++	QObject::connect(timer, &QTimer::timeout, button, [=] {
++		const auto enabled = StarkgramSettings::getInstance()
++			.starkAudioStickers();
++		const auto visible = enabled && field->isVisible()
++			&& parent->isVisible();
++		button->setVisible(visible);
++		if (!visible) {
++			return;
++		}
++		const auto topLeft = field->mapTo(parent, QPoint(0, 0));
++		button->move(
++			std::max(0, topLeft.x() + field->width() - 44),
++			std::max(0, topLeft.y() - 44));
++		button->raise();
++	});
++	timer->start();
++	button->hide();
+ }
+ 
+ void RecordBadgeSignal(qint64 peerId) {
+diff --git a/Telegram/SourceFiles/starkgram/ui/starkgram_styles.style b/Telegram/SourceFiles/starkgram/ui/starkgram_styles.style
+--- a/Telegram/SourceFiles/starkgram/ui/starkgram_styles.style
++++ b/Telegram/SourceFiles/starkgram/ui/starkgram_styles.style
+@@ -27,6 +27,23 @@
+ stickerRoundingSize: 5px;
+ 
+ messageShotPadding: 4px;
++
++// Starkgram toggles: red when on (never the theme accent/green),
++// gold gradient icons sit next to them.
++starkgramToggle: Toggle(infoProfileToggle) {
++	toggledFg: attentionButtonFg;
++}
++starkgramToggleOver: Toggle(infoProfileToggleOver) {
++	toggledFg: attentionButtonFgOver;
++}
++starkgramSettingsButton: SettingsButton(settingsButton) {
++	toggle: starkgramToggle;
++	toggleOver: starkgramToggleOver;
++}
++starkgramSettingsButtonNoIcon: SettingsButton(settingsButtonNoIcon) {
++	toggle: starkgramToggle;
++	toggleOver: starkgramToggleOver;
++}
+ 
+ topBarAdmins: IconButton {
+ 	width: 40px;
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp b/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/starkgram_builder.cpp
+@@ -73,7 +73,9 @@
+ 		.id = std::move(args.id),
+ 		.altIds = std::move(args.altIds),
+ 		.title = std::move(args.title),
+-		.st = args.icon.icon ? nullptr : &st::settingsButtonNoIcon,
++		.st = args.icon.icon
++			? &st::starkgramSettingsButton
++			: &st::starkgramSettingsButtonNoIcon,
+ 		.icon = std::move(args.icon),
+ 		.toggled = rpl::single(initialValue),
+ 		.keywords = std::move(args.keywords),
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
+@@ -779,7 +779,7 @@
+ 	});
+ 	starkgram.addSettingToggle({
+ 		.id = u"starkgram/starkAudioStickers"_q,
+-		.title = rpl::single(Starkgram::Tr(u"audio_albums"_q)),
++		.title = rpl::single(Starkgram::Tr(u"audio_stickers_toggle"_q)),
+ 		.getter = &StarkgramSettings::starkAudioStickers,
+ 		.setter = &StarkgramSettings::setStarkAudioStickers,
+ 		.keywords = { u"starkgram"_q },
+@@ -839,6 +839,12 @@
+ 		.keywords = { u"starkgram"_q, u"cache"_q, u"cronologia"_q },
+ 	});
+ 	builder.addButton({
++		.id = u"starkgram/audioStickerCreate"_q,
++		.title = rpl::single(Starkgram::Tr(u"create_sticker"_q)),
++		.onClick = [=] { Starkgram::ShowAudioStickerCreate(builder.container()); },
++		.keywords = { u"starkgram"_q, u"sticker"_q, u"audio"_q, u"crea"_q },
++	});
++	builder.addButton({
+ 		.id = u"starkgram/audioAlbums"_q,
+ 		.title = rpl::single(Starkgram::Tr(u"audio_albums"_q)),
+ 		.onClick = [=] { Starkgram::ShowAudioStickerAlbums(builder.container()); },

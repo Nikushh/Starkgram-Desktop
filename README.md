@@ -19,7 +19,7 @@
 </p>
 
 > ⚠️ **Honest status:** Starkgram Desktop is work in progress. The features
-> below are implemented in code (patches `0001`–`0009` on a pinned GPL
+> below are implemented in code (patches `0001`–`0010` on a pinned GPL
 > base), but **no build has been tested on real Windows/Linux yet**.
 > Published ≠ compiled ≠ tested. First public builds will land in
 > [Releases](https://github.com/Nikushh/Starkgram-Desktop/releases).
@@ -34,9 +34,10 @@
   restarts and is only ever deleted by you, manually.
 - 🗂️ **Saved history by chat** — browse everything that was deleted or
   edited, chat by chat, delete one message or a whole chat's history.
-- 🎧 **Audio animated stickers** — create/import `.webm` stickers with
-  sound, max exactly 3 seconds, organized in dedicated albums.
-  Only stickers made in-app play with audio.
+- 🎧 **Audio animated stickers** — create from import or microphone
+  recording, trim to max exactly 3 seconds, preview, save into
+  dedicated albums, and send from the 🎧 picker in chat. Encoded
+  in-app as VP9 512×512 + Opus `.webm` with the Starkgram marker.
 - 🔁 **Repeat-send up to 999** — send the same message many times,
   with confirmation over 50, progress and a stop button.
 - 🎨 **Whole-message format toolbar** — bold, italic, underline,

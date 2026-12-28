@@ -95,6 +95,20 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       toggle live senza riavvio, niente duplicati; pannello album
       sticker audio chiudibile Back/Close/Esc, parent finestra,
       stile red/gold. Non compilata/provata su Windows/Linux.
+- [~] Patch 0010: sticker audio creazione completa desktop —
+      pulsante Crea in Impostazioni e negli album, import
+      audio/video o registrazione microfono (auto-stop 3s),
+      ritaglio inizio con durata max esattamente 3s, anteprima,
+      salvataggio in album scelto; encoding in-app FFmpeg
+      VP9 512x512 disco red/gold + Opus, marker
+      STARKGRAM_AUDIO=1; picker 🎧 in chat (toggle sticker
+      audio) con invio tramite anteprima invia-file normale,
+      doppio click o Invia; toggle Starkgram rossi red/gold
+      (mai verde tema); label dialoghi mai troncate (griglia
+      2 colonne, larghezza minima testo intero, lista wrap).
+      Limiti: anteprima si apre nel player di sistema; invio
+      come documento .webm starkgram-audio-sticker.webm.
+      Non compilata/provata su Windows/Linux.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa
