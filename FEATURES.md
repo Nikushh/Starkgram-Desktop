@@ -202,6 +202,40 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       impostazioni), nessuna riga per-chat finta; traccia online
       non esiste su desktop, non aggiunta. Non compilata/provata
       su Windows/Linux.
+- [~] Patch 0023: traduci intere chat gratuita (niente gate
+      Premium locale, niente attesa riconoscimento lingua): voce
+      sempre presente in menu header chat e menu profilo
+      (privata/gruppo/canale/bot), attiva/disattiva per-chat,
+      accende anche il toggle globale Lingua se spento, lingua
+      target dalle impostazioni traduzione, provider scelto
+      (Telegram di default, nessun relay terzo aggiunto),
+      originale/tradotto dalla barra; barra deterministica
+      quando attiva per-chat (anche senza offerta lingua e con
+      globale spento, click riaccende), nascosta se disattivata
+      o flag sconosciuto senza offerta (0024); errore chiaro
+      una volta per chat se il server rifiuta (senza Premium
+      può succedere, originale mostrato). Fix crash
+      ChooseTranslateTo con lista skip vuota. Profilo proprio
+      come iOS adattato desktop: azioni foto/storia/Modifica
+      sempre sul proprio profilo (non solo da Storie),
+      cover/avatar e tab Post/storie/album/media upstream,
+      dettagli in ordine pill Starkgram #ID (click copia ID),
+      cellulare, username con QR, bio, poi badge/serie.
+      Niente branding Leadgram, niente funzioni finte.
+      Non compilata/provata su Windows/Linux.
+- [~] Patch 0024: menu vetro header chat/gruppo/canale/bot e
+      menu profilo seguono le impostazioni vetro bolle
+      (velo opacità 0.82–0.97 da trasparenza; blur vero del
+      backdrop richiede compositor/lib_ui, limite dichiarato);
+      nota vetro it/en/ru aggiornata. Audit parità iOS
+      0053–0056 vs Desktop 0015–0024 nel report: login
+      animato 0021, menu header 0022+0024, timer/distruggi
+      0015, scroll/colori barra composer 0016, sticker
+      audio click/album 0017, anteprime live 0018, calore
+      0019, profilo/badge/serie 0020+0023, citazione
+      eliminato 0014, badge non letti red/gold 0008
+      (equivalente desktop del notch), emoji generiche
+      rimosse (marker bio silenzioso a parte).
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa

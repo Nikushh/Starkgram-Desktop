@@ -1,0 +1,61 @@
+diff --git a/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp b/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
+--- a/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_top_bar_widget.cpp
+@@ -412,3 +412,13 @@
+ 		withIcons
+ 			? st::popupMenuExpandedSeparator
+ 			: st::defaultPopupMenu);
++	// Starkgram glass menu veil (chat/group/channel/bot header):
++	// follows the glass bubble settings; true backdrop blur
++	// needs the compositor/lib_ui, opacity is the safe veil.
++	if (const auto &stark = StarkgramSettings::getInstance();
++		stark.glassStyle() != 0) {
++		_menu->setWindowOpacity(std::clamp(
++			1. - stark.glassTransparency() / 500.,
++			0.82,
++			0.97));
++	}
+diff --git a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
+--- a/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
++++ b/Telegram/SourceFiles/info/profile/info_profile_top_bar.cpp
+@@ -124,3 +124,4 @@
+ // Starkgram includes
++#include "starkgram/starkgram_settings.h"
+ #include "starkgram/ui/starkgram_userpic.h"
+ #include "starkgram/utils/telegram_helpers.h"
+@@ -3368,3 +3368,13 @@
+ 	_peerMenu = base::make_unique_q<Ui::PopupMenu>(
+ 		QWidget::window(),
+ 		st::popupMenuExpandedSeparator);
++	// Starkgram glass menu veil (chat/group/channel/bot header):
++	// follows the glass bubble settings; true backdrop blur
++	// needs the compositor/lib_ui, opacity is the safe veil.
++	if (const auto &stark = StarkgramSettings::getInstance();
++		stark.glassStyle() != 0) {
++		_peerMenu->setWindowOpacity(std::clamp(
++			1. - stark.glassTransparency() / 500.,
++			0.82,
++			0.97));
++	}
+diff --git a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
+--- a/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_translate_bar.cpp
+@@ -381,5 +381,11 @@
+ 		// stays visible deterministically, even before
+ 		// recognition offers a source language or while
+ 		// the global toggle is off (click re-enables it).
+-		return (history->peer->translationFlag() == Flag::Disabled)
++		// Unknown flag with no offer yet stays hidden, so
++		// the bar does not appear in every chat.
++		const auto flag = history->peer->translationFlag();
++		return (flag == Flag::Disabled
++			|| (flag == Flag::Unknown
++				&& !history->translatedTo()
++				&& !history->translateOfferedFrom()))
+ 			? rpl::single(QString())
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -390,1 +390,1 @@
+-	{"glass_note","Standard: bolle normali. Gli altri stili applicano un velo di vetro rosso/oro sopra le bolle; più trasparenza = velo più leggero.","Standard: normal bubbles. Other styles apply a red/gold glass veil over bubbles; more transparency = lighter veil.","Стандарт: обычные пузыри. Другие стили добавляют красно-золотую стеклянную вуаль; больше прозрачности — легче вуаль."},
++	{"glass_note","Standard: bolle e menu normali. Gli altri stili applicano un velo di vetro rosso/oro sopra le bolle e rendono vetro anche il menu header chat/gruppo/canale/bot e il menu profilo; più trasparenza = velo più leggero.","Standard: normal bubbles and menus. Other styles apply a red/gold glass veil over bubbles and make the chat/group/channel/bot header menu and the profile menu glass too; more transparency = lighter veil.","Стандарт: обычные пузыри и меню. Другие стили добавляют красно-золотую стеклянную вуаль и делают стеклянными меню шапки чата/группы/канала/бота и меню профиля; больше прозрачности — легче вуаль."},
