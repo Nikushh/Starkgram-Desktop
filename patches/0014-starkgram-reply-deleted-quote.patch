@@ -1,0 +1,18 @@
+diff --git a/Telegram/SourceFiles/data/data_histories.cpp b/Telegram/SourceFiles/data/data_histories.cpp
+index 3d2b99518..f771a54ab 100644
+--- a/Telegram/SourceFiles/data/data_histories.cpp
++++ b/Telegram/SourceFiles/data/data_histories.cpp
+@@ -86,6 +86,13 @@ MTPInputReplyTo ReplyToForMTP(
+ 		const auto external = replyTo.messageId
+ 			&& (replyTo.messageId.peer != history->peer->id
+ 				|| replyingToTopicId != replyToTopicId);
++		// Starkgram: replying to a locally preserved deleted message must
++		// carry its text as a real quote; only the deleted message is
++		// quoted, the reply text itself stays normal.
++		if (replyTo.quote.empty() && to && to->isDeleted()) {
++			replyTo.quote = to->originalText();
++			replyTo.quoteOffset = 0;
++		}
+ 		const auto textNormalized = reverseLocalPremiumEmoji(
+ 			replyTo.quote,
+ 			history,
