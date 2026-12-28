@@ -1,0 +1,1223 @@
+diff --git a/Telegram/SourceFiles/history/view/history_view_element.cpp b/Telegram/SourceFiles/history/view/history_view_element.cpp
+--- a/Telegram/SourceFiles/history/view/history_view_element.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_element.cpp
+@@ -84,6 +84,9 @@
+ 
+ // Starkgram includes
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/data/messages_storage.h"
++
++#include <unordered_map>
+ #include "starkgram/features/message_shot/message_shot.h"
+ #include "starkgram/utils/telegram_helpers.h"
+ #include "data/data_groups.h"
+@@ -115,8 +118,10 @@
+ // A new message from the same sender is attached to previous within 15 minutes.
+ constexpr int kAttachMessageToPreviousSecondsDelta = 900;
+ constexpr auto kMaxShownLine = 1024 * 1024;
+-constexpr auto kDeletedOpacity = 0.7;
+-constexpr auto kDeletedOpacityDuration = crl::time(500);
++[[nodiscard]] float64 DeletedOpacityValue() {
++	return StarkgramSettings::getInstance().starDeletedOpacityValue()() / 100.;
++}
++constexpr auto DeletedOpacityValue()Duration = crl::time(500);
+ 
+ Element *HoveredElement/* = nullptr*/;
+ Element *PressedElement/* = nullptr*/;
+@@ -1542,9 +1547,9 @@
+ 			const auto allDeleted = ranges::all_of(
+ 				group->items,
+ 				&HistoryItem::isDeleted);
+-			return allDeleted ? kDeletedOpacity : 1.;
+-		}
+-		const auto opacity = _deletedOpacityAnimation.value(kDeletedOpacity);
++			return allDeleted ? DeletedOpacityValue() : 1.;
++		}
++		const auto opacity = _deletedOpacityAnimation.value(DeletedOpacityValue());
+ 		if (!_deletedOpacityAnimation.animating()) {
+ 			_deletedOpacityAnimationTarget = nullptr;
+ 		}
+@@ -1572,8 +1577,8 @@
+ 			return false;
+ 		},
+ 		1.,
+-		kDeletedOpacity,
+-		kDeletedOpacityDuration,
++		DeletedOpacityValue(),
++		DeletedOpacityValue()Duration,
+ 		anim::easeOutCubic);
+ }
+ 
+@@ -2474,7 +2479,49 @@
+ 		const auto item = data();
+ 		const auto &options = Ui::ItemTextOptions(item);
+ 		clearSpecialOnlyEmoji();
+-		_text.setMarkedText(st::messageTextStyle, text, options, context);
++		auto shownText = text;
++		const auto &starkSettings = StarkgramSettings::getInstance();
++		if (!shownText.text.isEmpty()
++			&& item->isDeleted()
++			&& starkSettings.starkDeletedStrikethrough()) {
++			shownText.entities.push_back(EntityInText(
++				EntityType::StrikeOut,
++				0,
++				shownText.text.size()));
++		} else if (!shownText.text.isEmpty()
++			&& starkSettings.starkEditedPreviousStrikethrough()
++			&& item->Get<HistoryMessageEdited>()) {
++			// Previous version inline, struck through (cached per edit).
++			static auto cache = std::unordered_map<QString, QString>();
++			const auto edited = item->Get<HistoryMessageEdited>();
++			const auto key = QString::number(item->history()->peer->id.value)
++				+ u":"_q + QString::number(item->id.bare)
++				+ u":"_q + QString::number(edited->date);
++			auto previous = QString();
++			const auto cached = cache.find(key);
++			if (cached != cache.end()) {
++				previous = cached->second;
++			} else {
++				const auto revisions = StarkgramMessages::getEditedMessages(
++					item, 0, 0, 1);
++				if (!revisions.empty()) {
++					previous = QString::fromStdString(revisions.front().text);
++				}
++				if (cache.size() > 512) {
++					cache.clear();
++				}
++				cache.emplace(key, previous);
++			}
++			if (!previous.isEmpty() && previous != shownText.text) {
++				const auto offset = shownText.text.size() + 1;
++				shownText.text += u"\n"_q + previous;
++				shownText.entities.push_back(EntityInText(
++					EntityType::StrikeOut,
++					offset,
++					previous.size()));
++			}
++		}
++		_text.setMarkedText(st::messageTextStyle, shownText, options, context);
+ 		if (!item->_text.empty() && _text.isEmpty()){
+ 			// If server has allowed some text that we've trim-ed entirely,
+ 			// just replace it with something so that UI won't look buggy.
+diff --git a/Telegram/SourceFiles/history/view/history_view_message.cpp b/Telegram/SourceFiles/history/view/history_view_message.cpp
+--- a/Telegram/SourceFiles/history/view/history_view_message.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_message.cpp
+@@ -63,6 +63,7 @@
+ #include "main/main_session.h"
+ #include "mainwidget.h"
+ #include "settings/sections/settings_premium.h"
++#include "ui/chat/chat_style_radius.h"
+ #include "ui/text/text_options.h"
+ #include "ui/painter.h"
+ #include "ui/unread_badge.h"
+@@ -2082,6 +2083,28 @@
+ 					.simple = simple,
+ 					.selection = mediaSelectionIntervals,
+ 				});
++		}
++		if (data()->isDeleted()) {
++			const auto outlineWidth = StarkgramSettings::getInstance()
++				.starkDeletedOutlineWidth();
++			if (outlineWidth > 0) {
++				auto hq = PainterHighQualityEnabler(p);
++				auto gradient = QLinearGradient(g.topLeft(), g.bottomLeft());
++				gradient.setColorAt(0., QColor(0xC1, 0x27, 0x2D));
++				gradient.setColorAt(1., QColor(0xE8, 0xB3, 0x3C));
++				auto pen = QPen(QBrush(gradient), outlineWidth);
++				p.setPen(pen);
++				p.setBrush(Qt::NoBrush);
++				const auto radius = Ui::BubbleRadiusLarge();
++				p.drawRoundedRect(
++					QRectF(g).marginsRemoved(QMarginsF(
++						outlineWidth / 2.,
++						outlineWidth / 2.,
++						outlineWidth / 2.,
++						outlineWidth / 2.)),
++					radius,
++					radius);
++			}
+ 		}
+ 
+ 		auto inner = g;
+diff --git a/Telegram/SourceFiles/history/view/media/history_view_media_grouped.cpp b/Telegram/SourceFiles/history/view/media/history_view_media_grouped.cpp
+--- a/Telegram/SourceFiles/history/view/media/history_view_media_grouped.cpp
++++ b/Telegram/SourceFiles/history/view/media/history_view_media_grouped.cpp
+@@ -38,7 +38,9 @@
+ namespace {
+ 
+ constexpr auto kDeletedAnimationDuration = crl::time(500);
+-constexpr auto kDeletedOpacity = 0.7;
++[[nodiscard]] float64 DeletedOpacityValue() {
++	return StarkgramSettings::getInstance().starDeletedOpacityValue()() / 100.;
++}
+ 
+ [[nodiscard]] bool IsHostedInstantViewMedia(not_null<const Element*> parent) {
+ 	return parent->Get<InstantViewMediaRuntime>() != nullptr;
+@@ -500,13 +502,13 @@
+ 						return true;
+ 					},
+ 					1.,
+-					kDeletedOpacity,
++					DeletedOpacityValue(),
+ 					kDeletedAnimationDuration,
+ 					anim::easeOutCubic);
+ 				part.item->markDeletedAnimated();
+ 			}
+ 			const auto itemOpacity = part.deletedAnimation.value(
+-				kDeletedOpacity);
++				DeletedOpacityValue());
+ 			const auto adjustedOpacity = (elementDeletedOpacity > 0.)
+ 				? (itemOpacity / elementDeletedOpacity)
+ 				: 0.;
+diff --git a/Telegram/SourceFiles/api/api_updates.cpp b/Telegram/SourceFiles/api/api_updates.cpp
+--- a/Telegram/SourceFiles/api/api_updates.cpp
++++ b/Telegram/SourceFiles/api/api_updates.cpp
+@@ -1116,7 +1116,7 @@
+ 		|| (isOnline && gotOtherOffline)) {
+ 		api().request(base::take(_onlineRequest)).cancel();
+ 
+-		_lastWasOnline = isOnlineOrig;
++		_lastWasOnline = isOnline; // Starkgram: was isOnlineOrig, resending offline every period in Ghost
+ 		_lastSetOnline = ms;
+ 		if (!Core::Quitting()) {
+ 			_onlineRequest = api().request(MTPaccount_UpdateStatus(
+diff --git a/Telegram/SourceFiles/chat_helpers/emoji_interactions.cpp b/Telegram/SourceFiles/chat_helpers/emoji_interactions.cpp
+--- a/Telegram/SourceFiles/chat_helpers/emoji_interactions.cpp
++++ b/Telegram/SourceFiles/chat_helpers/emoji_interactions.cpp
+@@ -20,6 +20,10 @@
+ #include "history/history.h"
+ #include "history/history_item.h"
+ #include "main/main_session.h"
++
++// Starkgram includes
++#include "starkgram/starkgram_settings.h"
++
+ #include "ui/emoji_config.h"
+ 
+ #include <QtCore/QJsonDocument>
+@@ -471,6 +475,9 @@
+ }
+ 
+ void EmojiInteractions::playStarted(not_null<PeerData*> peer, QString emoji) {
++	if (!StarkgramSettings::ghost(_session).sendReadMessages()) {
++		return;
++	}
+ 	auto &map = _playStarted[peer];
+ 	const auto i = map.find(emoji);
+ 	const auto now = crl::now();
+diff --git a/Telegram/SourceFiles/data/data_histories.cpp b/Telegram/SourceFiles/data/data_histories.cpp
+--- a/Telegram/SourceFiles/data/data_histories.cpp
++++ b/Telegram/SourceFiles/data/data_histories.cpp
+@@ -684,6 +684,10 @@
+ }
+ 
+ void Histories::reportDelivery(not_null<HistoryItem*> item) {
++	if (!StarkgramSettings::ghost(&session()).sendReadMessages()) {
++		DEBUG_LOG(("[Starkgram] Ghost: delivery report suppressed"));
++		return;
++	}
+ 	auto &set = _pendingDeliveryReport[item->history()->peer];
+ 	if (!set.emplace(item->id).second) {
+ 		return;
+diff --git a/Telegram/SourceFiles/data/stickers/data_custom_emoji.cpp b/Telegram/SourceFiles/data/stickers/data_custom_emoji.cpp
+--- a/Telegram/SourceFiles/data/stickers/data_custom_emoji.cpp
++++ b/Telegram/SourceFiles/data/stickers/data_custom_emoji.cpp
+@@ -440,8 +440,28 @@
+ 	using Preview = Ui::CustomEmoji::Preview;
+ 	const auto make = [&](not_null<DocumentData*> document) -> Preview {
+ 		const auto dimensions = document->dimensions;
+-		if (!document->inlineThumbnailIsPath()
+-			|| dimensions.isEmpty()) {
++		if (dimensions.isEmpty()) {
++			return {};
++		}
++		if (!document->inlineThumbnailIsPath()) {
++			// Starkgram: inline thumbnail bytes were ignored, leaving a
++			// black-circle placeholder until the chat was reopened.
++			// Decode them as the immediate preview instead.
++			const auto view = document->createMediaView();
++			if (const auto image = view->thumbnailInline()) {
++				const auto original = image->original();
++				if (!original.isNull()) {
++					const auto size = FrameSizeFromTag(_tag, _sizeOverride);
++					return {
++						original.scaled(
++							size,
++							size,
++							Qt::IgnoreAspectRatio,
++							Qt::SmoothTransformation),
++						false,
++					};
++				}
++			}
+ 			return {};
+ 		}
+ 		const auto scale = (FrameSizeFromTag(_tag, _sizeOverride) * 1.)
+@@ -505,6 +525,9 @@
+ 		auto preview = prepareNonExactPreview(documentId, tag, sizeOverride);
+ 		if (preview.isImage()) {
+ 			i->second->updatePreview(std::move(preview));
++			// Starkgram: invalidate already-visible objects (e.g. the
++			// just-sent message) instead of waiting for a reopen.
++			i->second->repaint();
+ 		}
+ 	}
+ 	const auto defaultWidth = st::emojiSize + 2 * st::emojiPadding;
+diff --git a/Telegram/SourceFiles/intro/intro_step.cpp b/Telegram/SourceFiles/intro/intro_step.cpp
+--- a/Telegram/SourceFiles/intro/intro_step.cpp
++++ b/Telegram/SourceFiles/intro/intro_step.cpp
+@@ -42,6 +42,8 @@
+ 
+ // Starkgram includes
+ #include "starkgram/ui/starkgram_logo.h"
++
++#include <cmath>
+ 
+ 
+ namespace Intro {
+@@ -427,7 +429,11 @@
+ 	Assert(maskIntsPerLineAdded >= 0);
+ 	auto realHeight = static_cast<float64>(maskHeight - 1);
+ 	for (auto y = 0; y != maskHeight; ++y) {
+-		auto color = anim::color(st::introCoverTopBg, st::introCoverBottomBg, y / realHeight);
++		// Starkgram: deep red to near-black burgundy cover.
++		auto color = anim::color(
++			QColor(0x8F, 0x11, 0x16),
++			QColor(0x20, 0x06, 0x0A),
++			y / realHeight);
+ 		auto colorInt = anim::getPremultiplied(color);
+ 		for (auto x = 0; x != maskWidth; ++x) {
+ 			*maskInts++ = colorInt;
+@@ -472,12 +478,81 @@
+ 	st::introCoverRight.paint(p, width() - right - st::introCoverRight.width(), coverHeight - st::introCoverRight.height(), width());
+ 
+ 	auto planeTop = top + st::introCoverIconTop;
+-	const auto starkgramGramIcon = Ui::PixmapFromImage(StarkgramAssets::currentAppLogo());
+-	QIcon(starkgramGramIcon).paint(&p, QRect(
+-		width() / 2 - starkgramGramIcon.width() / 2,
+-		planeTop - st::introCoverStarkgramLogoSkip,
+-		starkgramGramIcon.width(),
+-		st::introCoverIcon.height()));
++	// Starkgram animated emblem, drawn in code (no copied assets):
++	// gold reactor rings rotating around a red core, paper plane bobbing.
++	// Reduced motion: anim::Disabled() keeps a static emblem.
++	if (!anim::Disabled() && !_starkIntroAnimation.animating()) {
++		_starkIntroAnimation.start(
++			[=] { update(); },
++			0.,
++			1.,
++			2600,
++			anim::linear);
++	}
++	const auto phase = anim::Disabled()
++		? 0.
++		: _starkIntroAnimation.value(0.);
++	const auto center = QPointF(
++		width() / 2.,
++		planeTop + st::introCoverIcon.height() / 2.
++			- st::introCoverStarkgramLogoSkip);
++	const auto radius = st::introCoverIcon.height() / 2.;
++	const auto gold = QColor(0xE8, 0xB3, 0x3C);
++	const auto red = QColor(0xC1, 0x27, 0x2D);
++	auto hq = PainterHighQualityEnabler(p);
++	p.save();
++	p.translate(center);
++	// Outer gold ring.
++	p.setPen(QPen(gold, 3.));
++	p.setBrush(Qt::NoBrush);
++	p.drawEllipse(QPointF(0, 0), radius, radius);
++	// Rotating red arc segments.
++	p.save();
++	p.rotate(phase * 360.);
++	p.setPen(QPen(red, 5., Qt::SolidLine, Qt::RoundCap));
++	for (auto i = 0; i != 3; ++i) {
++		p.drawArc(
++			QRectF(-radius * 0.78, -radius * 0.78,
++				radius * 1.56, radius * 1.56),
++			i * 120 * 16,
++			70 * 16);
++	}
++	p.restore();
++	// Counter-rotating gold dashes.
++	p.save();
++	p.rotate(-phase * 180.);
++	p.setPen(QPen(gold, 2.));
++	for (auto i = 0; i != 6; ++i) {
++		const auto angle = i * 3.141592653589793 / 3.;
++		p.drawLine(
++			QPointF(std::cos(angle) * radius * 0.58,
++				std::sin(angle) * radius * 0.58),
++			QPointF(std::cos(angle) * radius * 0.68,
++				std::sin(angle) * radius * 0.68));
++	}
++	p.restore();
++	// Pulsing core.
++	const auto pulse = 1. + 0.12 * std::sin(phase * 2. * 3.141592653589793);
++	p.setPen(Qt::NoPen);
++	p.setBrush(red);
++	p.drawEllipse(QPointF(0, 0), radius * 0.30 * pulse, radius * 0.30 * pulse);
++	p.setBrush(gold);
++	p.drawEllipse(QPointF(0, 0), radius * 0.16 * pulse, radius * 0.16 * pulse);
++	// Original paper plane, gentle bob and tilt.
++	const auto bob = std::sin(phase * 2. * 3.141592653589793) * radius * 0.08;
++	p.translate(0, bob - radius * 0.05);
++	p.rotate(std::sin(phase * 2. * 3.141592653589793) * 6.);
++	auto plane = QPolygonF();
++	plane << QPointF(radius * 0.52, -radius * 0.34)
++		<< QPointF(-radius * 0.46, radius * 0.10)
++		<< QPointF(-radius * 0.10, radius * 0.16)
++		<< QPointF(-radius * 0.04, radius * 0.48)
++		<< QPointF(radius * 0.14, radius * 0.20)
++		<< QPointF(radius * 0.52, -radius * 0.34);
++	p.setPen(QPen(gold, 2., Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++	p.setBrush(QColor(0xFF, 0xF3, 0xD6));
++	p.drawPolygon(plane);
++	p.restore();
+ }
+ 
+ int Step::contentLeft() const {
+diff --git a/Telegram/SourceFiles/intro/intro_step.h b/Telegram/SourceFiles/intro/intro_step.h
+--- a/Telegram/SourceFiles/intro/intro_step.h
++++ b/Telegram/SourceFiles/intro/intro_step.h
+@@ -223,6 +223,7 @@
+ 	object_ptr<Ui::FadeWrap<Ui::FlatLabel>> _error = { nullptr };
+ 
+ 	Ui::Animations::Simple _a_show;
++	Ui::Animations::Simple _starkIntroAnimation;
+ 	CoverAnimation _coverAnimation;
+ 	std::unique_ptr<Ui::SlideAnimation> _slideAnimation;
+ 	QPixmap _coverMask;
+diff --git a/Telegram/SourceFiles/settings/sections/settings_main.cpp b/Telegram/SourceFiles/settings/sections/settings_main.cpp
+--- a/Telegram/SourceFiles/settings/sections/settings_main.cpp
++++ b/Telegram/SourceFiles/settings/sections/settings_main.cpp
+@@ -6,6 +6,10 @@
+ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "settings/sections/settings_main.h"
++
++#include <QtGui/QBrush>
++#include <QtGui/QColor>
++#include <QtGui/QLinearGradient>
+ 
+ #include "api/api_cloud_password.h"
+ #include "api/api_credits.h"
+@@ -95,6 +99,7 @@
+ 
+ // Starkgram includes
+ #include "starkgram/ui/settings/settings_main.h"
++#include "starkgram/starkgram.h"
+ #include "starkgram/ui/utils/starkgram_profile_values.h"
+ #include "starkgram/utils/telegram_helpers.h"
+ 
+@@ -393,12 +398,22 @@
+ 	const auto controller = builder.controller();
+ 	const auto showOther = builder.showOther();
+ 
+-	builder.addSectionButton({
+-		.title = tr::starkgram_StarkgramPreferences(),
+-		.targetSection = StarkgramMain::Id(),
+-		.icon = { &st::menuIconPremium },
+-		.keywords = { u"starkgram"_q },
+-	});
++	{
++		auto gradient = QLinearGradient(0, 0, 0, 28);
++		gradient.setColorAt(0., QColor(0xC1, 0x27, 0x2D));
++		gradient.setColorAt(1., QColor(0xE8, 0xB3, 0x3C));
++		builder.addSectionButton({
++			.title = rpl::single(u"Starkgram"_q),
++			.targetSection = StarkgramMain::Id(),
++			.icon = {
++				.icon = &st::menuIconPremium,
++				.backgroundBrush = QBrush(gradient),
++			},
++			.keywords = { u"starkgram"_q, u"ghost"_q, u"deleted"_q },
++		});
++		builder.addDividerText(
++			rpl::single(Starkgram::Tr(u"starkgram_desc"_q)));
++	}
+ 	builder.addSkip();
+ 	builder.addDivider();
+ 	builder.addSkip();
+@@ -547,15 +562,6 @@
+ 	builder.addDivider();
+ 	builder.addSkip();
+ 
+-	builder.addPremiumButton({
+-		.id = u"main/premium"_q,
+-		.title = tr::lng_premium_summary_title(),
+-		.onClick = [=] {
+-			controller->setPremiumRef("settings");
+-			showOther(PremiumId());
+-		},
+-		.keywords = { u"subscription"_q },
+-	});
+ 
+ 	session->credits().load();
+ 	builder.addPremiumButton({
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -84,6 +84,24 @@
+ 	{"transcription","Trascrizione vocali sul dispositivo (mai server)","On-device voice transcription (never server)","Локальная расшифровка голосовых (без сервера)"},
+ 	{"stop_repeat","Ferma invio multiplo","Stop repeat send","Остановить повторную отправку"},
+ 	{"qr_signin","Accedi con codice QR","Sign in with QR code","Войти по QR-коду"},
++	{"cat_chat","Chat","Chat","Чаты"},
++	{"cat_chat_desc","Marchi eliminati/modificati, barrato, opacità, contorno, menu e campo messaggio","Deleted/edited marks, strikethrough, opacity, outline, menus and message field","Метки удалённых/изменённых, зачёркивание, прозрачность, контур, меню и поле ввода"},
++	{"cat_privacy","Privacy","Privacy","Приватность"},
++	{"cat_privacy_desc","Ghost Mode e salvataggio eliminati/modificati per categoria","Ghost Mode and per-category deleted/edited saving","Ghost Mode и сохранение удалённых/изменённых по категориям"},
++	{"cat_unlocks","Sblocchi","Unlocks","Разблокировки"},
++	{"cat_unlocks_desc","Filtri regex, shadow ban locale e filtri per chat","Regex filters, local shadow ban and per-chat filters","Regex-фильтры, локальный shadow ban и фильтры по чатам"},
++	{"cat_appearance","Aspetto","Appearance","Внешний вид"},
++	{"cat_appearance_desc","Icona, avatar, temi, cartelle, tray e menu laterale","Icon, avatars, themes, folders, tray and drawer","Иконка, аватары, темы, папки, трей и боковое меню"},
++	{"cat_media","Media","Media","Медиа"},
++	{"cat_media_desc","Attività di rete, crash e manutenzione locale","Network activity, crashes and local maintenance","Сетевая активность, сбои и локальное обслуживание"},
++	{"cat_other","Altro","Other","Другое"},
++	{"cat_other_desc","Traduttore, storie, link, webview e qualità della vita","Translator, stories, links, webview and quality of life","Переводчик, истории, ссылки, webview и удобство"},
++	{"starkgram_desc","Ghost Mode, eliminati/modificati salvati, sblocchi e aspetto","Ghost Mode, saved deleted/edited, unlocks and appearance","Ghost Mode, сохранённые удалённые/изменённые, разблокировки и внешний вид"},
++	{"deleted_strikethrough","Barrato messaggi eliminati","Strikethrough deleted messages","Зачёркивать удалённые сообщения"},
++	{"edited_previous_strikethrough","Testo precedente barrato (modificati)","Previous text struck through (edited)","Предыдущий текст зачёркнут (изменённые)"},
++	{"deleted_opacity","Opacità messaggi eliminati","Deleted messages opacity","Прозрачность удалённых сообщений"},
++	{"deleted_outline","Contorno messaggi eliminati","Deleted messages outline","Контур удалённых сообщений"},
++	{"ghost_limits","Le opzioni bloccate (SHIFT) restano come le hai impostate: Ghost attivo non le spegne. Azioni esplicite (segna come letto, reazioni, invio) possono comunque rivelare attività.","Locked options (SHIFT) stay as you set them: Ghost on does not turn them off. Explicit actions (mark read, reactions, sending) can still reveal activity.","Заблокированные опции (SHIFT) остаются как заданы: Ghost их не отключает. Явные действия (прочитано, реакции, отправка) могут показать активность."},
+ };
+ 
+ QString DataDir() {
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+@@ -20,6 +20,8 @@
+ #include "window/window_controller.h"
+ #include "lang_auto.h"
+ #include "tray.h"
++
++#include <algorithm>
+ 
+ #include <QtCore/QFile>
+ #include <QtCore/QSaveFile>
+@@ -187,9 +189,20 @@
+ 	if (!_sendOfflinePacketAfterOnlineLocked.current()) _sendOfflinePacketAfterOnline = val;
+ 	StarkgramSettings::save();
+ 
++	LOG(("Starkgram Ghost %1: readMsg=%2 readStories=%3 online=%4 "
++		"upload=%5 offlineAfter=%6 (locked options unchanged)")
++		.arg(val ? "on" : "off")
++		.arg(_sendReadMessages.current())
++		.arg(_sendReadStories.current())
++		.arg(_sendOnlinePackets.current())
++		.arg(_sendUploadProgress.current())
++		.arg(_sendOfflinePacketAfterOnline.current()));
+ 	if (val) {
+-		if (const auto window = Core::App().activeWindow()) {
+-			if (const auto session = window->maybeSession()) {
++		// Per-account settings may be toggled for a non-active account:
++		// arm the offline worker for every signed-in account. It only
++		// sends offline where sendOfflinePacketAfterOnline is on.
++		for (const auto &[index, account] : Core::App().domain().accounts()) {
++			if (const auto session = account->maybeSession()) {
+ 				StarkgramWorker::markAsOnline(session);
+ 			}
+ 		}
+@@ -576,6 +589,8 @@
+ 
+ 	validateRange(_messageBubbleRadius, 0, 16, defaults._messageBubbleRadius);
+ 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
++	validateRange(_starkDeletedOpacity, 20, 100, defaults._starkDeletedOpacity);
++	validateRange(_starkDeletedOutlineWidth, 0, 4, defaults._starkDeletedOutlineWidth);
+ 	validateRange(_avatarCorners, 0, StarkgramUiSettings::kMaxAvatarCorners, defaults._avatarCorners);
+ 
+ 	const auto embeddedType = _messageShotSettings._embeddedThemeType.current();
+@@ -726,6 +741,32 @@
+ void StarkgramSettings::setSemiTransparentDeletedMessages(bool val) {
+ 	if (_semiTransparentDeletedMessages.current() == val) return;
+ 	_semiTransparentDeletedMessages = val;
++	save();
++}
++
++void StarkgramSettings::setStarkDeletedStrikethrough(bool val) {
++	if (_starkDeletedStrikethrough.current() == val) return;
++	_starkDeletedStrikethrough = val;
++	save();
++}
++
++void StarkgramSettings::setStarkEditedPreviousStrikethrough(bool val) {
++	if (_starkEditedPreviousStrikethrough.current() == val) return;
++	_starkEditedPreviousStrikethrough = val;
++	save();
++}
++
++void StarkgramSettings::setStarkDeletedOpacity(int val) {
++	val = std::clamp(val, 20, 100);
++	if (_starkDeletedOpacity.current() == val) return;
++	_starkDeletedOpacity = val;
++	save();
++}
++
++void StarkgramSettings::setStarkDeletedOutlineWidth(int val) {
++	val = std::clamp(val, 0, 4);
++	if (_starkDeletedOutlineWidth.current() == val) return;
++	_starkDeletedOutlineWidth = val;
+ 	save();
+ }
+ 
+@@ -1287,6 +1328,10 @@
+ 		{"filtersEnabledInChats", s._filtersEnabledInChats.current()},
+ 		{"hideFromBlocked", s._hideFromBlocked.current()},
+ 		{"semiTransparentDeletedMessages", s._semiTransparentDeletedMessages.current()},
++		{"starkDeletedStrikethrough", s._starkDeletedStrikethrough.current()},
++		{"starkEditedPreviousStrikethrough", s._starkEditedPreviousStrikethrough.current()},
++		{"starkDeletedOpacity", s._starkDeletedOpacity.current()},
++		{"starkDeletedOutlineWidth", s._starkDeletedOutlineWidth.current()},
+ 		{"disableAds", s._disableAds.current()},
+ 		{"disableStories", s._disableStories.current()},
+ 		{"disableCustomBackgrounds", s._disableCustomBackgrounds.current()},
+@@ -1419,6 +1464,10 @@
+ 	s._filtersEnabledInChats = ValueOr(j, "filtersEnabledInChats", defaults._filtersEnabledInChats.current());
+ 	s._hideFromBlocked = ValueOr(j, "hideFromBlocked", defaults._hideFromBlocked.current());
+ 	s._semiTransparentDeletedMessages = ValueOr(j, "semiTransparentDeletedMessages", defaults._semiTransparentDeletedMessages.current());
++	s._starkDeletedStrikethrough = ValueOr(j, "starkDeletedStrikethrough", defaults._starkDeletedStrikethrough.current());
++	s._starkEditedPreviousStrikethrough = ValueOr(j, "starkEditedPreviousStrikethrough", defaults._starkEditedPreviousStrikethrough.current());
++	s._starkDeletedOpacity = std::clamp(ValueOr(j, "starkDeletedOpacity", defaults._starkDeletedOpacity.current()), 20, 100);
++	s._starkDeletedOutlineWidth = std::clamp(ValueOr(j, "starkDeletedOutlineWidth", defaults._starkDeletedOutlineWidth.current()), 0, 4);
+ 	s._disableAds = ValueOr(j, "disableAds", defaults._disableAds.current());
+ 	s._disableStories = ValueOr(j, "disableStories", defaults._disableStories.current());
+ 	s._disableCustomBackgrounds = ValueOr(j, "disableCustomBackgrounds", defaults._disableCustomBackgrounds.current());
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.h b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.h
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+@@ -300,6 +300,10 @@
+ 	[[nodiscard]] bool filtersEnabledInChats() const { return _filtersEnabledInChats.current(); }
+ 	[[nodiscard]] bool hideFromBlocked() const { return _hideFromBlocked.current(); }
+ 	[[nodiscard]] bool semiTransparentDeletedMessages() const { return _semiTransparentDeletedMessages.current(); }
++	[[nodiscard]] bool starkDeletedStrikethrough() const { return _starkDeletedStrikethrough.current(); }
++	[[nodiscard]] bool starkEditedPreviousStrikethrough() const { return _starkEditedPreviousStrikethrough.current(); }
++	[[nodiscard]] int starkDeletedOpacity() const { return _starkDeletedOpacity.current(); }
++	[[nodiscard]] int starkDeletedOutlineWidth() const { return _starkDeletedOutlineWidth.current(); }
+ 	[[nodiscard]] bool disableAds() const { return _disableAds.current(); }
+ 	[[nodiscard]] bool disableStories() const { return _disableStories.current(); }
+ 	[[nodiscard]] bool disableCustomBackgrounds() const { return _disableCustomBackgrounds.current(); }
+@@ -317,7 +321,7 @@
+ 	[[nodiscard]] bool removeMessageTail() const { return _removeMessageTail.current(); }
+ 	[[nodiscard]] bool showForwardsCount() const { return _showForwardsCount.current(); }
+ 	[[nodiscard]] bool disableNotificationsDelay() const { return _disableNotificationsDelay.current(); }
+-	[[nodiscard]] bool localPremium() const { return _localPremium.current(); }
++	[[nodiscard]] bool localPremium() const { return false; } // Starkgram: local Premium omitted
+ 	[[nodiscard]] bool showChannelReactions() const { return _showChannelReactions.current(); }
+ 	[[nodiscard]] bool showGroupReactions() const { return _showGroupReactions.current(); }
+ 	[[nodiscard]] bool showPrivateChatReactions() const { return _showPrivateChatReactions.current(); }
+@@ -354,7 +358,7 @@
+ 	[[nodiscard]] bool showLReadToggleInDrawer() const { return _showLReadToggleInDrawer.current(); }
+ 	[[nodiscard]] bool showSReadToggleInDrawer() const { return _showSReadToggleInDrawer.current(); }
+ 	[[nodiscard]] bool showMoneyInDrawer() const { return _showMoneyInDrawer.current(); }
+-	[[nodiscard]] bool showNewsInDrawer() const { return _showNewsInDrawer.current(); }
++	[[nodiscard]] bool showNewsInDrawer() const { return false; } // Starkgram: News omitted
+ 	[[nodiscard]] bool showNightModeToggleInDrawer() const { return _showNightModeToggleInDrawer.current(); }
+ 	[[nodiscard]] bool showGhostToggleInDrawer() const { return _showGhostToggleInDrawer.current(); }
+ 	[[nodiscard]] bool showStreamerToggleInDrawer() const { return _showStreamerToggleInDrawer.current(); }
+@@ -408,6 +412,10 @@
+ 	void setFiltersEnabledInChats(bool val);
+ 	void setHideFromBlocked(bool val);
+ 	void setSemiTransparentDeletedMessages(bool val);
++	void setStarkDeletedStrikethrough(bool val);
++	void setStarkEditedPreviousStrikethrough(bool val);
++	void setStarkDeletedOpacity(int val);
++	void setStarkDeletedOutlineWidth(int val);
+ 	void setDisableAds(bool val);
+ 	void setDisableStories(bool val);
+ 	void setDisableCustomBackgrounds(bool val);
+@@ -710,6 +718,10 @@
+ 	rpl::variable<bool> _filtersEnabledInChats = false;
+ 	rpl::variable<bool> _hideFromBlocked = false;
+ 	rpl::variable<bool> _semiTransparentDeletedMessages = false;
++	rpl::variable<bool> _starkDeletedStrikethrough = true;
++	rpl::variable<bool> _starkEditedPreviousStrikethrough = true;
++	rpl::variable<int> _starkDeletedOpacity = 70;
++	rpl::variable<int> _starkDeletedOutlineWidth = 2;
+ 	rpl::variable<bool> _disableAds = true;
+ 	rpl::variable<bool> _disableStories = false;
+ 	rpl::variable<bool> _disableCustomBackgrounds = false;
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+@@ -7,7 +7,6 @@
+ #include "starkgram/ui/settings/settings_appearance.h"
+ 
+ #include "lang_auto.h"
+-#include "api/api_news_feed.h"
+ #include "starkgram/ui/boxes/font_selector.h"
+ #include "starkgram/ui/components/avatar_corners_preview.h"
+ #include "starkgram/ui/components/icon_picker.h"
+@@ -15,6 +14,7 @@
+ #include "starkgram/ui/settings/settings_starkgram_utils.h"
+ #include "starkgram/ui/settings/settings_main.h"
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/starkgram.h"
+ #include "starkgram/starkgram_ui_settings.h"
+ #include "inline_bots/bot_attach_web_view.h"
+ #include "main/main_app_config.h"
+@@ -360,15 +360,6 @@
+ 			.icon = { &st::walletMenuIcon },
+ 		});
+ 	}
+-	if (controller && Api::NewsAvailable(&controller->session())) {
+-		starkgram.addSettingToggle({
+-			.id = u"starkgram/showNewsInDrawer"_q,
+-			.title = tr::lng_menu_news(),
+-			.getter = &StarkgramSettings::showNewsInDrawer,
+-			.setter = &StarkgramSettings::setShowNewsInDrawer,
+-			.icon = { &st::menuIconNews },
+-		});
+-	}
+ 	starkgram.addSettingToggle({
+ 		.id = u"starkgram/showNightModeToggleInDrawer"_q,
+ 		.title = tr::lng_menu_night_mode(),
+@@ -418,7 +409,7 @@
+ } // namespace
+ 
+ rpl::producer<QString> StarkgramAppearance::title() {
+-	return tr::starkgram_CategoryAppearance();
++	return rpl::single(Starkgram::Tr(u"cat_appearance"_q));
+ }
+ 
+ StarkgramAppearance::StarkgramAppearance(
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+@@ -13,6 +13,7 @@
+ #include "starkgram/ui/settings/settings_starkgram_utils.h"
+ #include "starkgram/ui/settings/settings_main.h"
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/starkgram.h"
+ #include "settings/settings_builder.h"
+ #include "settings/settings_common.h"
+ #include "ui/wrap/vertical_layout.h"
+@@ -254,6 +255,51 @@
+ 	if (semiTransparent) {
+ 		starkgram.addBetaBadge(semiTransparent);
+ 	}
++	starkgram.addSettingToggle({
++		.id = u"starkgram/deletedStrikethrough"_q,
++		.title = rpl::single(Starkgram::Tr(u"deleted_strikethrough"_q)),
++		.getter = &StarkgramSettings::starkDeletedStrikethrough,
++		.setter = &StarkgramSettings::setStarkDeletedStrikethrough,
++		.keywords = { u"starkgram"_q, u"deleted"_q },
++	});
++	starkgram.addSettingToggle({
++		.id = u"starkgram/editedPreviousStrikethrough"_q,
++		.title = rpl::single(
++			Starkgram::Tr(u"edited_previous_strikethrough"_q)),
++		.getter = &StarkgramSettings::starkEditedPreviousStrikethrough,
++		.setter = &StarkgramSettings::setStarkEditedPreviousStrikethrough,
++		.keywords = { u"starkgram"_q, u"edited"_q },
++	});
++	starkgram.addSlider({
++		.id = u"starkgram/deletedOpacity"_q,
++		.title = rpl::single(Starkgram::Tr(u"deleted_opacity"_q)),
++		.steps = 17,
++		.current = (settings->starkDeletedOpacity() - 20) / 5,
++		.indexToValue = [](int index) { return 20 + index * 5; },
++		.onChanged = nullptr,
++		.onFinalChanged = [](int index) {
++			StarkgramSettings::getInstance().setStarkDeletedOpacity(
++				20 + index * 5);
++		},
++		.formatLabel = [](int index) {
++			return QString::number(20 + index * 5) + u"%"_q;
++		},
++		.keywords = { u"starkgram"_q, u"opacity"_q },
++	});
++	starkgram.addSlider({
++		.id = u"starkgram/deletedOutline"_q,
++		.title = rpl::single(Starkgram::Tr(u"deleted_outline"_q)),
++		.steps = 5,
++		.current = settings->starkDeletedOutlineWidth(),
++		.indexToValue = [](int index) { return index; },
++		.onChanged = nullptr,
++		.onFinalChanged = [](int index) {
++			StarkgramSettings::getInstance()
++				.setStarkDeletedOutlineWidth(index);
++		},
++		.formatLabel = [](int index) { return QString::number(index); },
++		.keywords = { u"starkgram"_q, u"outline"_q },
++	});
+ 
+ 	starkgram.addSectionDivider();
+ }
+@@ -506,7 +552,7 @@
+ } // namespace
+ 
+ rpl::producer<QString> StarkgramChats::title() {
+-	return tr::starkgram_CategoryChats();
++	return rpl::single(Starkgram::Tr(u"cat_chat"_q));
+ }
+ 
+ StarkgramChats::StarkgramChats(
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_filters.cpp
+@@ -16,6 +16,7 @@
+ #include "starkgram/ui/settings/settings_main.h"
+ #include "starkgram/utils/telegram_helpers.h"
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/starkgram.h"
+ #include "boxes/abstract_box.h"
+ #include "boxes/peer_list_box.h"
+ #include "core/application.h"
+@@ -195,7 +196,7 @@
+ } // namespace
+ 
+ rpl::producer<QString> StarkgramFilters::title() {
+-	return tr::starkgram_CategoryFilters();
++	return rpl::single(Starkgram::Tr(u"cat_unlocks"_q));
+ }
+ 
+ void StarkgramFilters::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_general.cpp
+@@ -11,6 +11,7 @@
+ #include "starkgram/ui/settings/settings_starkgram_utils.h"
+ #include "starkgram/ui/settings/settings_main.h"
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/starkgram.h"
+ #include "base/platform/base_platform_info.h"
+ #include "core/application.h"
+ #include "lang/lang_text_entity.h"
+@@ -319,7 +320,7 @@
+ } // namespace
+ 
+ rpl::producer<QString> StarkgramGeneral::title() {
+-	return tr::starkgram_CategoryGeneral();
++	return rpl::single(Starkgram::Tr(u"cat_other"_q));
+ }
+ 
+ StarkgramGeneral::StarkgramGeneral(
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_main.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_main.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_main.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_main.cpp
+@@ -5,6 +5,10 @@
+ //
+ // Copyright @Radolyn, 2026
+ #include "starkgram/ui/settings/settings_main.h"
++
++#include <QtGui/QBrush>
++#include <QtGui/QColor>
++#include <QtGui/QLinearGradient>
+ 
+ #include "lang_auto.h"
+ #include "starkgram/ui/settings/settings_appearance.h"
+@@ -15,6 +19,7 @@
+ #include "starkgram/ui/settings/settings_other.h"
+ #include "starkgram/ui/starkgram_logo.h"
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/starkgram.h"
+ #include "core/version.h"
+ #include "data/data_chat_participant_status.h"
+ #include "settings/sections/settings_main.h"
+@@ -102,89 +107,47 @@
+ 
+ 	builder.addSubsectionTitle(tr::starkgram_CategoriesHeader());
+ 
+-	builder.addSectionButton({
+-		.title = rpl::single(u"Starkgram"_q),
+-		.targetSection = StarkgramGhost::Id(),
+-		.icon = { &st::menuIconGroupReactions },
+-	});
+-	builder.addSectionButton({
+-		.title = tr::starkgram_CategoryFilters(),
+-		.targetSection = StarkgramFilters::Id(),
+-		.icon = { &st::menuIconTagFilter },
+-	});
+-	builder.addSectionButton({
+-		.title = tr::starkgram_CategoryGeneral(),
+-		.targetSection = StarkgramGeneral::Id(),
+-		.icon = { &st::menuIconShowAll },
+-	});
+-	builder.addSectionButton({
+-		.title = tr::starkgram_CategoryAppearance(),
+-		.targetSection = StarkgramAppearance::Id(),
+-		.icon = { &st::menuIconPalette },
+-	});
+-	builder.addSectionButton({
+-		.title = tr::starkgram_CategoryChats(),
+-		.targetSection = StarkgramChats::Id(),
+-		.icon = { &st::menuIconChatBubble },
+-	});
+-	builder.addSectionButton({
+-		.title = tr::starkgram_CategoryOther(),
+-		.targetSection = StarkgramOther::Id(),
+-		.icon = { &st::menuIconFave },
+-	});
+-}
+-
+-void BuildLinks(SectionBuilder &builder) {
+-	builder.addSkip();
+-	builder.addDivider();
+-	builder.addSkip();
+-
+-	builder.addSubsectionTitle(tr::starkgram_LinksHeader());
+-
+-	const auto controller = builder.controller();
+-
+-	builder.addButton({
+-		.id = u"starkgram/channel"_q,
+-		.title = tr::starkgram_LinksChannel(),
+-		.icon = { &st::menuIconChannel },
+-		.label = rpl::single(u"github.com/Nikushh/Starkgram-Desktop"_q),
+-		.onClick = [=] {
+-			QDesktopServices::openUrl(QUrl(
+-				u"https://github.com/Nikushh/Starkgram-Desktop"_q));
+-		},
+-	});
+-	builder.addButton({
+-		.id = u"starkgram/chat"_q,
+-		.title = tr::starkgram_LinksChats(),
+-		.icon = { &st::menuIconChats },
+-		.label = rpl::single(u"github.com/Nikushh/Starkgram-Desktop/issues"_q),
+-		.onClick = [=] {
+-			QDesktopServices::openUrl(QUrl(
+-				u"https://github.com/Nikushh/Starkgram-Desktop/issues"_q));
+-		},
+-	});
+-	builder.addButton({
+-		.id = u"starkgram/crowdin"_q,
+-		.title = tr::starkgram_LinksTranslate(),
+-		.icon = { &st::menuIconTranslate },
+-		.label = rpl::single(u"Crowdin"_q),
+-		.onClick = [=] {
+-			QDesktopServices::openUrl(
+-				QUrl(u"https://github.com/Nikushh/Starkgram-Desktop"_q));
+-		},
+-	});
+-	builder.addButton({
+-		.id = u"starkgram/website"_q,
+-		.title = tr::starkgram_LinksDocumentation(),
+-		.icon = { &st::menuIconIpAddress },
+-		.label = rpl::single(u"github.com/Nikushh/Starkgram-Desktop"_q),
+-		.onClick = [=] {
+-			QDesktopServices::openUrl(
+-				QUrl(u"https://github.com/Nikushh/Starkgram-Desktop"_q));
+-		},
+-	});
+-
+-	builder.addSkip();
++	// Leadgram order: Chat, Privacy, Sblocchi, Aspetto, Media, Altro.
++	// Red/gold accent (no green) on every category icon.
++	const auto accent = [] {
++		auto gradient = QLinearGradient(0, 0, 0, 28);
++		gradient.setColorAt(0., QColor(0xC1, 0x27, 0x2D));
++		gradient.setColorAt(1., QColor(0xE8, 0xB3, 0x3C));
++		return QBrush(gradient);
++	};
++	const auto addCategory = [&](
++			const char *titleKey,
++			const char *descriptionKey,
++			Type target,
++			const style::icon *icon) {
++		builder.addSectionButton({
++			.title = rpl::single(Starkgram::Tr(
++				QString::fromLatin1(titleKey))),
++			.targetSection = target,
++			.icon = { .icon = icon, .backgroundBrush = accent() },
++			.keywords = { u"starkgram"_q },
++		});
++		builder.addDividerText(rpl::single(Starkgram::Tr(
++			QString::fromLatin1(descriptionKey))));
++	};
++	addCategory(
++		"cat_chat", "cat_chat_desc",
++		StarkgramChats::Id(), &st::menuIconChatBubble);
++	addCategory(
++		"cat_privacy", "cat_privacy_desc",
++		StarkgramGhost::Id(), &st::menuIconLock);
++	addCategory(
++		"cat_unlocks", "cat_unlocks_desc",
++		StarkgramFilters::Id(), &st::menuIconTagFilter);
++	addCategory(
++		"cat_appearance", "cat_appearance_desc",
++		StarkgramAppearance::Id(), &st::menuIconPalette);
++	addCategory(
++		"cat_media", "cat_media_desc",
++		StarkgramOther::Id(), &st::menuIconShowAll);
++	addCategory(
++		"cat_other", "cat_other_desc",
++		StarkgramGeneral::Id(), &st::menuIconFave);
+ }
+ 
+ const auto kMeta = BuildHelper({
+@@ -197,7 +160,6 @@
+ 	builder.addSkip();
+ 	BuildVersionInfo(builder);
+ 	BuildCategories(builder);
+-	BuildLinks(builder);
+ });
+ 
+ } // namespace
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_other.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_other.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_other.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_other.cpp
+@@ -7,11 +7,11 @@
+ #include "starkgram/ui/settings/settings_other.h"
+ 
+ #include "lang_auto.h"
+-#include "starkgram/ui/boxes/donate_qr_box.h"
+ #include "starkgram/ui/settings/starkgram_builder.h"
+ #include "starkgram/ui/settings/settings_starkgram_utils.h"
+ #include "starkgram/ui/settings/settings_main.h"
+ #include "starkgram/starkgram_settings.h"
++#include "starkgram/starkgram.h"
+ #include "boxes/abstract_box.h"
+ #include "core/application.h"
+ #include "lang/lang_text_entity.h"
+@@ -41,160 +41,6 @@
+ using namespace StarkgramBuilder;
+ 
+ namespace {
+-
+-struct Asset {
+-	QString icon;
+-	QColor background;
+-};
+-
+-[[nodiscard]] Asset GetAsset(const QString &name) {
+-	const auto isNightMode = Window::Theme::IsNightMode();
+-	const auto normalized = name.toLower();
+-	return {
+-		.icon = u":/gui/icons/starkgram/donates/%1.svg"_q.arg(normalized),
+-		.background = isNightMode ? QColor(0xEEEEEE) : QColor(0x242B2C),
+-	};
+-}
+-
+-[[nodiscard]] QImage GetImage(const QString &name) {
+-	const auto iconData = GetAsset(name);
+-
+-	const auto factor = style::DevicePixelRatio();
+-	const auto size = st::menuIconLink.size();
+-	auto image = QImage(
+-		size * factor,
+-		QImage::Format_ARGB32_Premultiplied);
+-	image.setDevicePixelRatio(factor);
+-	image.fill(Qt::transparent);
+-	{
+-		auto p = QPainter(&image);
+-		auto hq = PainterHighQualityEnabler(p);
+-
+-		p.setPen(Qt::NoPen);
+-		p.setBrush(iconData.background);
+-		p.drawRoundedRect(Rect(size), size.width() / 4., size.height() / 4.);
+-		p.setBrush(Qt::transparent);
+-
+-		auto svgIcon = QSvgRenderer(iconData.icon);
+-		svgIcon.render(&p, Rect(size));
+-	}
+-
+-	return image;
+-}
+-
+-[[nodiscard]] not_null<Ui::SettingsButton*> AddDonate(
+-		not_null<Ui::SettingsButton*> button,
+-		const QString &name) {
+-	const auto btnContainer = Ui::CreateChild<Ui::RpWidget>(button);
+-	const auto &buttonSt = button->st();
+-	const auto fullHeight = buttonSt.height
+-		+ rect::m::sum::v(buttonSt.padding);
+-
+-	const auto iconWidget = Ui::CreateChild<Ui::RpWidget>(button.get());
+-
+-	const auto icon = GetImage(name);
+-	iconWidget->resize(icon.size() / style::DevicePixelRatio());
+-	iconWidget->paintRequest(
+-	) | rpl::on_next([=] {
+-		auto p = QPainter(iconWidget);
+-		p.drawImage(0, 0, icon);
+-	}, iconWidget->lifetime());
+-
+-	button->sizeValue(
+-	) | rpl::on_next([=](const QSize &s) {
+-		iconWidget->moveToLeft(
+-			button->st().iconLeft
+-				+ (st::menuIconShop.width() - iconWidget->width()) / 2,
+-			(s.height() - iconWidget->height()) / 2);
+-		btnContainer->moveToLeft(
+-			iconWidget->x() - (fullHeight - iconWidget->height()) / 2,
+-			0);
+-	}, iconWidget->lifetime());
+-
+-	btnContainer->resize(fullHeight, fullHeight);
+-
+-	return button;
+-}
+-
+-void AddCryptoDonate(
+-		not_null<Window::SessionController*> controller,
+-		const QString &name,
+-		const QString &address,
+-		not_null<Ui::VerticalLayout*> container) {
+-	const auto button = AddDonate(
+-		AddButtonWithIcon(
+-			container,
+-			rpl::single(name),
+-			st::settingsButton),
+-		name);
+-	button->setClickedCallback([=] {
+-		auto box = Box(
+-			Ui::FillDonateQrBox,
+-			address,
+-			GetAsset(name).icon);
+-		controller->show(std::move(box));
+-	});
+-}
+-
+-void BuildDonations(SectionBuilder &builder) {
+-	const auto controller = builder.controller();
+-	builder.add([=](const BuildContext &ctx) {
+-		v::match(ctx, [&](const WidgetContext &wctx) {
+-			const auto container = wctx.container;
+-
+-			AddSubsectionTitle(container, tr::starkgram_SupportHeader());
+-			AddDonate(
+-				AddButtonWithIcon(
+-					container,
+-					rpl::single(u"Boosty"_q),
+-					st::settingsButton),
+-				u"boosty"_q
+-			)->setClickedCallback([=] {
+-				QDesktopServices::openUrl(
+-					QUrl(u"https://boosty.to/alexeyzavar"_q));
+-			});
+-			AddCryptoDonate(
+-				controller,
+-				u"TON"_q,
+-				u"UQA4i8U8vP3mYUZSV3KqDQEHPwmhninEqCkkKc7BITQ652de"_q,
+-				container);
+-			AddCryptoDonate(
+-				controller,
+-				u"Bitcoin"_q,
+-				u"bc1qdk6qq4mzq5yap3fpy0qau3246w3m3uwac9f0xd"_q,
+-				container);
+-			AddCryptoDonate(
+-				controller,
+-				u"Ethereum"_q,
+-				u"0x405589857C8DFAb45B2027c68ad1e58877FDa347"_q,
+-				container);
+-			AddCryptoDonate(
+-				controller,
+-				u"Solana"_q,
+-				u"8ZHQpPxpsdRjsWoBcF1dmvRM5dB6zEhJ3jMBFZjYfyHs"_q,
+-				container);
+-			AddCryptoDonate(
+-				controller,
+-				u"Tron"_q,
+-				u"TRpbajq38qU8joThgAfKJLyEPbNjzsdPJ1"_q,
+-				container);
+-			AddSkip(container);
+-
+-			AddDividerText(
+-				container,
+-				tr::starkgram_SupportDescription2(
+-					lt_item,
+-					tr::starkgram_SupportDescription1(tr::url(u"tg://support"_q)),
+-					tr::marked));
+-		}, [&](const SearchContext &sctx) {
+-			sctx.entries->push_back({
+-				.id = u"starkgram/donate"_q,
+-				.title = tr::starkgram_SupportHeader(tr::now),
+-				.section = sctx.sectionId,
+-			});
+-		});
+-	});
+-}
+ 
+ void BuildCrashReporting(SectionBuilder &builder, StarkgramSectionBuilder &starkgram) {
+ #ifndef TDESKTOP_DISABLE_AUTOUPDATE
+@@ -281,7 +127,6 @@
+ 	auto starkgram = StarkgramSectionBuilder(builder);
+ 
+ 	builder.addSkip();
+-	BuildDonations(builder);
+ 	builder.addSkip();
+ 	builder.addSubsectionTitle(tr::starkgram_CategoryOther());
+ 	BuildCrashReporting(builder, starkgram);
+@@ -292,7 +137,7 @@
+ } // namespace
+ 
+ rpl::producer<QString> StarkgramOther::title() {
+-	return tr::starkgram_CategoryOther();
++	return rpl::single(Starkgram::Tr(u"cat_media"_q));
+ }
+ 
+ StarkgramOther::StarkgramOther(
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_starkgram.cpp
+@@ -737,12 +737,6 @@
+ 	builder.addSubsectionTitle(tr::starkgram_MessageSavingOtherHeader());
+ 
+ 	starkgram.addSettingToggle({
+-		.id = u"starkgram/localPremium"_q,
+-		.title = tr::starkgram_LocalPremium(),
+-		.getter = &StarkgramSettings::localPremium,
+-		.setter = &StarkgramSettings::setLocalPremium,
+-	});
+-	starkgram.addSettingToggle({
+ 		.id = u"starkgram/disableAds"_q,
+ 		.title = tr::starkgram_DisableAds(),
+ 		.getter = &StarkgramSettings::disableAds,
+@@ -887,6 +881,7 @@
+ 
+ 	builder.addSkip();
+ 	BuildGhostEssentials(builder);
++	builder.addDividerText(rpl::single(Starkgram::Tr(u"ghost_limits"_q)));
+ 
+ 	builder.addSkip();
+ 	BuildSpyEssentials(builder, starkgram);
+@@ -899,7 +894,7 @@
+ } // namespace
+ 
+ rpl::producer<QString> StarkgramGhost::title() {
+-	return rpl::single(u"Starkgram"_q);
++	return rpl::single(Starkgram::Tr(u"cat_privacy"_q));
+ }
+ 
+ StarkgramGhost::StarkgramGhost(
+diff --git a/Telegram/SourceFiles/window/window_main_menu.cpp b/Telegram/SourceFiles/window/window_main_menu.cpp
+--- a/Telegram/SourceFiles/window/window_main_menu.cpp
++++ b/Telegram/SourceFiles/window/window_main_menu.cpp
+@@ -7,7 +7,6 @@
+ */
+ #include "window/window_main_menu.h"
+ 
+-#include "api/api_news_feed.h"
+ #include "apiwrap.h"
+ #include "base/event_filter.h"
+ #include "base/qt_signal_producer.h"
+@@ -862,17 +861,6 @@
+ 			controller->window().hideSettingsAndLayer();
+ 			Wallet::ShowWallet(session);
+ 		});
+-		if (settings.showNewsInDrawer())
+-		addBadgedAction(
+-			tr::lng_menu_news(),
+-			{ &st::menuIconNews },
+-			Api::NewsAvailableValue(session),
+-			QDate(2026, 12, 3)
+-		)->setClickedCallback([=] {
+-			controller->window().hideSettingsAndLayer();
+-			controller->openNews();
+-			controller->removeLayerBlackout();
+-		});
+ 	} else {
+ 		addAction(
+ 			tr::lng_profile_add_contact(),
+@@ -897,6 +885,12 @@
+ 			_controller->session().supportTemplates().reload();
+ 		});
+ 	}
++	addAction(
++		rpl::single(u"Starkgram"_q),
++		{ &st::menuIconPremium }
++	)->setClickedCallback([=] {
++		controller->showSettings(Settings::StarkgramMain::Id());
++	});
+ 	addAction(
+ 		tr::lng_menu_settings(),
+ 		{ &st::menuIconSettings }

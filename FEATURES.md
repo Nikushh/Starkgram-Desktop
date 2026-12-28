@@ -13,7 +13,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
 - [~] StarkForward e rimozione restrizioni copia/salvataggio
 - [~] Aspetto: bolle, avatar, font, icone, temi/sfondi, storie/canali simili
 - [~] Menu contestuali e composer configurabili
-- [~] Premium locale lato client (limiti server invariati)
+- [~] Premium locale/Flex omessi (patch 0007: toggle rimosso, getter sempre OFF; limiti server invariati)
 - [~] Message Shot
 - [~] Riduzione attività di rete
 - [~] Traduttore, streamer mode, sponsorizzati nascosti
@@ -54,6 +54,17 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
 - [~] Badge profilo Starkgram (segnale recente/bio, no telemetria): proprio toggle; altri solo segnale
       recente verificato ≤15 min o marker bio Starkgram🎧
       (vecchio marker bio riconosciuto in silenzio, mai mostrato), mai falso "non sta usando"
+- [~] Patch 0007: sezioni Starkgram in ordine Chat, Privacy, Sblocchi,
+      Aspetto, Media, Altro con descrizioni it/en/ru e accenti red/gold;
+      entry Starkgram prominente in Impostazioni e menu laterale;
+      News drawer e link supporto/donazioni rimossi; eliminati barrati
+      inline, testo precedente modificati barrato (solo se salvato),
+      slider opacità e contorno eliminati; intro login animata
+      red/gold (plane/reactor disegnati in codice, reduced motion);
+      custom emoji: preview immediata da thumbnail inline + repaint;
+      audit Ghost: fix online ripetuto, gate delivery report ed emoji
+      Seen, offline per tutti gli account, diagnostica lock/azioni
+      esplicite. Non compilata/provata su Windows/Linux.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa
