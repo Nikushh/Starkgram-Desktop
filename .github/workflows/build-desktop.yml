@@ -27,7 +27,7 @@ on:
         type: choice
         options: [check, build]
       build_number:
-        description: Starkgram desktop build number
+        description: Minimum build number; if that Release already exists the next free number is used automatically, so every build gets its own dedicated Release
         required: true
         default: "1"
 permissions:
@@ -684,5 +684,38 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh build-output
-          tag="starkgram-desktop-build-${BUILD_NUMBER}-by-nikush"
-          gh release create "$tag" build-output/* --repo "$GITHUB_REPOSITORY" --title "$tag" --notes "Starkgram Desktop Windows + Linux build ${BUILD_NUMBER} by Nikush. Untested until verified on real Windows/Linux." || gh release upload "$tag" build-output/* --repo "$GITHUB_REPOSITORY" --clobber
+          # Dedicated Release per build, always, so watchers/fans get
+          # a new-release notification: never reuse a build number
+          # whose Release exists and never upload --clobber into an
+          # old Release (that replaces assets silently, no notice).
+          case "$BUILD_NUMBER" in
+            ''|*[!0-9]*|0*) echo "::error::build_number must be a positive integer without leading zeros, got: $BUILD_NUMBER" >&2; exit 1 ;;
+          esac
+          MAX_EXISTING=0
+          while IFS= read -r TAG; do
+            if [[ "$TAG" =~ ^starkgram-desktop-build-([0-9]+)-by-nikush$ ]]; then
+              N="${BASH_REMATCH[1]}"
+              if [ "$N" -gt "$MAX_EXISTING" ]; then MAX_EXISTING="$N"; fi
+            fi
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          EFFECTIVE_BUILD_NUMBER="$BUILD_NUMBER"
+          if [ "$EFFECTIVE_BUILD_NUMBER" -le "$MAX_EXISTING" ]; then
+            EFFECTIVE_BUILD_NUMBER=$((MAX_EXISTING + 1))
+          fi
+          while gh release view "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
+            EFFECTIVE_BUILD_NUMBER=$((EFFECTIVE_BUILD_NUMBER + 1))
+          done
+          echo "Requested build_number=$BUILD_NUMBER, highest existing Release build=$MAX_EXISTING, publishing dedicated Release build=$EFFECTIVE_BUILD_NUMBER"
+          if [ "$EFFECTIVE_BUILD_NUMBER" != "$BUILD_NUMBER" ]; then
+            for f in build-output/starkgram-desktop-build-"${BUILD_NUMBER}"-by-nikush-*; do
+              [ -e "$f" ] || continue
+              mv "$f" "${f/starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-/starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-}"
+            done
+            # Checksum files name the assets: regenerate for new names.
+            rm -f build-output/SHA256SUMS-windows.txt build-output/SHA256SUMS-linux.txt
+            (cd build-output && sha256sum "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-windows.zip" "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-windows.exe" > SHA256SUMS-windows.txt)
+            (cd build-output && sha256sum "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-linux.zip" "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-linux" > SHA256SUMS-linux.txt)
+          fi
+          ls -lh build-output
+          tag="starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush"
+          gh release create "$tag" build-output/* --repo "$GITHUB_REPOSITORY" --title "$tag" --notes "Starkgram Desktop Windows + Linux build ${EFFECTIVE_BUILD_NUMBER} by Nikush. Untested until verified on real Windows/Linux."
