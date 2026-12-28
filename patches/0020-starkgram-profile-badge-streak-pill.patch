@@ -1,0 +1,236 @@
+diff --git a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp b/Telegram/SourceFiles/info/profile/info_profile_actions.cpp
+index 724e081d1..7c070828f 100644
+--- a/Telegram/SourceFiles/info/profile/info_profile_actions.cpp
++++ b/Telegram/SourceFiles/info/profile/info_profile_actions.cpp
+@@ -123,6 +123,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include <QtGui/QClipboard>
+ 
+ // Starkgram includes
++#include "starkgram/starkgram.h"
+ #include "starkgram/starkgram_settings.h"
+ #include "starkgram/ui/utils/starkgram_profile_values.h"
+ #include "starkgram/utils/telegram_helpers.h"
+@@ -248,6 +249,18 @@ base::options::toggle ShowChannelJoinedBelowAbout({
+ 	return AboutValue(
+ 		peer
+ 	) | rpl::map([=](TextWithEntities &&value) {
++		// Starkgram bio marker is recognized for the badge but
++		// never displayed; strip it only as a suffix so entity
++		// offsets in the rest of the bio stay valid.
++		for (const auto &marker : {
++				u"Starkgram🎧"_q, u"AyuGram🎧"_q }) {
++			const auto trimmed = value.text.trimmed();
++			if (trimmed.endsWith(marker)) {
++				value.text = trimmed
++					.left(trimmed.size() - marker.size())
++					.trimmed();
++			}
++		}
+ 		if (ShowChannelJoinedBelowAbout.value()) {
+ 			if (const auto channel = peer->asChannel()) {
+ 				if (!channel->amCreator() && channel->inviteDate) {
+@@ -1920,6 +1933,24 @@ BlockPart DetailsFiller::makeInfo() {
+ 				_peer,
+ 				idInfo,
+ 				fitLabelToButton);
++			// Starkgram pill row: verified badge + local streak,
++			// each hidden when there is no verified signal/entry.
++			addInfoOneLine(
++				rpl::single(u"Starkgram"_q),
++				StarkgramBadgeValue(user),
++				QString());
++			const auto streakInfo = addInfoOneLine(
++				rpl::single(Starkgram::Tr(u"streaks"_q)),
++				StarkgramStreakValue(user),
++				QString());
++			streakInfo.text->setClickHandlerFilter(
++				[=](auto &&...) {
++					Starkgram::ShowStreaks(
++						controller->widget(),
++						qint64(getBareID(user)),
++						user->name());
++					return false;
++				});
+ 		}
+ 	} else {
+ 		const auto topicRootId = _topic ? _topic->rootId() : 0;
+@@ -2037,6 +2068,10 @@ BlockPart DetailsFiller::makeInfo() {
+ 				_peer,
+ 				idInfo,
+ 				fitLabelToButton);
++			addInfoOneLine(
++				rpl::single(u"Starkgram"_q),
++				StarkgramBadgeValue(_peer),
++				QString());
+ 		}
+ 
+ 		if (_topic) {
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index 535e13b89..bf54df71b 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -83,10 +83,10 @@ const Entry kEntries[] = {
+ 	{"confirm_delete","Eliminare definitivamente? Non si può annullare.","Delete permanently? This cannot be undone.","Удалить навсегда? Отменить нельзя."},
+ 	{"audio_albums","Album sticker audio","Audio sticker albums","Альбомы аудио-стикеров"},
+ 	{"streaks","Streaks","Streaks","Серии"},
+-	{"badge_recent","🎧 Sta usando Starkgram (segnale recente)","🎧 Using Starkgram (recent signal)","🎧 Использует Starkgram (недавний сигнал)"},
++	{"badge_recent","Starkgram · segnale recente","Starkgram · recent signal","Starkgram · недавний сигнал"},
+ 	{"badge_none","Nessun segnale Starkgram recente","No recent Starkgram signal","Нет недавнего сигнала Starkgram"},
+-	{"badge_bio","🎧 Utente Starkgram (marker in bio)","🎧 Starkgram user (bio marker)","🎧 Пользователь Starkgram (метка в био)"},
+-	{"badge_own","🎧 Starkgram","🎧 Starkgram","🎧 Starkgram"},
++	{"badge_bio","Starkgram · marker in bio","Starkgram · bio marker","Starkgram · метка в био"},
++	{"badge_own","Starkgram","Starkgram","Starkgram"},
+ 	{"transcription_unavailable","Trascrizione sul dispositivo non disponibile: modello assente","On-device transcription unavailable: model missing","Локальная расшифровка недоступна: нет модели"},
+ 	{"countdown","Conto alla rovescia: %1 giorni","Countdown: %1 days","Обратный отсчёт: %1 дн."},
+ 	{"new_year","Modalità Capodanno","New Year mode","Новогодний режим"},
+@@ -436,10 +436,10 @@ void ShowSavedHistoryByChat(QWidget *parent, qint64 userId, const QVector<SavedC
+   QDialog inner(&dialog); inner.setWindowTitle(Tr(u"saved_by_chat"_q)); inner.resize(560,520);
+   auto *il=new QVBoxLayout(&inner); auto *msgs=new QListWidget(&inner);
+   for(const auto &m:StarkgramDatabase::getAllDeletedForDialog(userId,dialogId)){
+-   auto *i=new QListWidgetItem(u"🗑 "_q+QString::fromStdString(m.text).left(120),msgs);
++   auto *i=new QListWidgetItem(u"✕ "_q+QString::fromStdString(m.text).left(120),msgs);
+    i->setData(Qt::UserRole,QVariant::fromValue<qint64>(m.messageId)); i->setData(Qt::UserRole+1,0); }
+   for(const auto &m:StarkgramDatabase::getAllEditedForDialog(userId,dialogId)){
+-   auto *i=new QListWidgetItem(u"✏️ "_q+QString::fromStdString(m.text).left(120),msgs);
++   auto *i=new QListWidgetItem(u"✎ "_q+QString::fromStdString(m.text).left(120),msgs);
+    i->setData(Qt::UserRole,QVariant::fromValue<qint64>(m.fakeId)); i->setData(Qt::UserRole+1,1); }
+   il->addWidget(msgs); auto *ib=new QDialogButtonBox(&inner);
+   auto *del=ib->addButton(Tr(u"delete_single"_q),QDialogButtonBox::DestructiveRole);
+@@ -1675,15 +1675,24 @@ QString BadgeTextForPeer(qint64 peerId, const QString &bio) {
+ 	}
+ 	QSettings settings(DataDir() + u"/badge.ini"_q, QSettings::IniFormat);
+ 	const auto seen = settings.value(QString::number(peerId), 0).toLongLong();
+-	if (seen > 0) {
+-		return (QDateTime::currentSecsSinceEpoch() - seen <= 15 * 60)
+-			? Tr(u"badge_recent"_q)
+-			: Tr(u"badge_none"_q);
++	if (seen > 0
++			&& QDateTime::currentSecsSinceEpoch() - seen <= 15 * 60) {
++		return Tr(u"badge_recent"_q);
+ 	}
++	// Stale/absent signal: no badge at all, never a false claim.
+ 	return QString();
+ }
+ 
+-void ShowStreaks(QWidget *parent) {
++QString StreakTextForPeer(qint64 peerId) {
++	if (!peerId) {
++		return QString();
++	}
++	QSettings settings(DataDir() + u"/streaks.ini"_q, QSettings::IniFormat);
++	return settings.value(u"peer-"_q + QString::number(peerId))
++		.toString();
++}
++
++void ShowStreaks(QWidget *parent, qint64 peerId, const QString &peerName) {
+  QSettings settings(DataDir()+u"/streaks.ini"_q,QSettings::IniFormat);
+  QDialog dialog(parent); dialog.setWindowTitle(Tr(u"streaks"_q)); dialog.resize(480,440);
+  auto *layout=new QVBoxLayout(&dialog);
+@@ -1698,9 +1707,13 @@ void ShowStreaks(QWidget *parent) {
+  auto *restore=new QPushButton(Tr(u"restore_streak"_q),&dialog); row->addWidget(restore);
+  auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog); layout->addWidget(buttons);
+  QObject::connect(add,&QPushButton::clicked,&dialog,[&]{ bool ok=false;
+-  const auto name=QInputDialog::getText(&dialog,Tr(u"add_streak"_q),Tr(u"add_streak"_q),QLineEdit::Normal,QString(),&ok);
++  const auto suggested=peerId?(peerName.isEmpty()?QString::number(peerId):peerName):QString();
++  const auto name=QInputDialog::getText(&dialog,Tr(u"add_streak"_q),Tr(u"add_streak"_q),QLineEdit::Normal,suggested,&ok);
+   if(ok&&!name.trimmed().isEmpty()){
+-   settings.setValue(name.trimmed(),QDate::currentDate().toString(Qt::ISODate)+u" • 1"_q); refresh(); } });
++   const auto value=QDate::currentDate().toString(Qt::ISODate)+u" • 1"_q;
++   settings.setValue(name.trimmed(),value);
++   if(peerId) settings.setValue(u"peer-"_q+QString::number(peerId),value);
++   refresh(); } });
+  QObject::connect(restore,&QPushButton::clicked,&dialog,[&]{
+   const auto *i=list->currentItem(); if(!i) return;
+   const auto name=i->text().section(u": "_q,0,0);
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.h b/Telegram/SourceFiles/starkgram/starkgram.h
+index 74a2f26b5..6f553adaa 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.h
++++ b/Telegram/SourceFiles/starkgram/starkgram.h
+@@ -81,7 +81,13 @@ void RecordBadgeSignal(qint64 peerId);
+ [[nodiscard]] QString BadgeTextForPeer(qint64 peerId, const QString &bio);
+ 
+ // Streaks / countdown / New Year desktop equivalents.
+-void ShowStreaks(QWidget *parent);
++void ShowStreaks(
++	QWidget *parent,
++	qint64 peerId = 0,
++	const QString &peerName = QString());
++// Local streak linked to a peer id ("peer-<id>" in streaks.ini);
++// empty when none. No server data, no migration of name entries.
++[[nodiscard]] QString StreakTextForPeer(qint64 peerId);
+ void ShowDeletedMessagesConfig(QWidget *parent);
+ void ShowEditHistoryConfig(QWidget *parent);
+ void ShowMenuCustomization(QWidget *parent);
+diff --git a/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.cpp b/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.cpp
+index 157a1b6c8..aaf7a8a26 100644
+--- a/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.cpp
+@@ -6,6 +6,7 @@
+ // Copyright @Radolyn, 2026
+ #include "starkgram/ui/utils/starkgram_profile_values.h"
+ 
++#include "starkgram/starkgram.h"
+ #include "starkgram/starkgram_settings.h"
+ #include "starkgram/utils/telegram_helpers.h"
+ #include "data/data_peer.h"
+@@ -54,3 +55,32 @@ rpl::producer<TextWithEntities> IDValue(MsgId topicRootId) {
+ 			: tr::marked(IDString(topicRootId));
+ 	});
+ }
++
++rpl::producer<TextWithEntities> StarkgramBadgeValue(
++		not_null<PeerData*> peer) {
++	const auto &settings = StarkgramSettings::getInstance();
++	if (peer->isSelf()) {
++		return rpl::single(settings.starkBadgeOwn()
++			? tr::marked(Starkgram::Tr(u"badge_own"_q))
++			: tr::marked());
++	}
++	if (!settings.starkBadgeOthers()) {
++		return rpl::single(tr::marked());
++	}
++	const auto text = Starkgram::BadgeTextForPeer(
++		getBareID(peer), peer->about());
++	return rpl::single(text.isEmpty()
++		? tr::marked()
++		: tr::marked(text));
++}
++
++rpl::producer<TextWithEntities> StarkgramStreakValue(
++		not_null<PeerData*> peer) {
++	if (!peer->isUser() || peer->isSelf()) {
++		return rpl::single(tr::marked());
++	}
++	const auto text = Starkgram::StreakTextForPeer(getBareID(peer));
++	return rpl::single(text.isEmpty()
++		? tr::marked()
++		: tr::marked(text));
++}
+diff --git a/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.h b/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.h
+index f9eea6406..5ff923462 100644
+--- a/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.h
++++ b/Telegram/SourceFiles/starkgram/ui/utils/starkgram_profile_values.h
+@@ -12,3 +12,10 @@
+ [[nodiscard]] rpl::producer<TextWithEntities> IDValue(
+ 	not_null<PeerData*> peer);
+ [[nodiscard]] rpl::producer<TextWithEntities> IDValue(MsgId topicRootId);
++// Starkgram pill values for the profile details block: badge only
++// on a verified recent signal / bio marker (or own toggle), streak
++// only when a local peer-linked streak exists. Empty = row hidden.
++[[nodiscard]] rpl::producer<TextWithEntities> StarkgramBadgeValue(
++	not_null<PeerData*> peer);
++[[nodiscard]] rpl::producer<TextWithEntities> StarkgramStreakValue(
++	not_null<PeerData*> peer);
+diff --git a/Telegram/SourceFiles/starkgram/utils/telegram_helpers.cpp b/Telegram/SourceFiles/starkgram/utils/telegram_helpers.cpp
+index e593af1c6..5c50a5e33 100644
+--- a/Telegram/SourceFiles/starkgram/utils/telegram_helpers.cpp
++++ b/Telegram/SourceFiles/starkgram/utils/telegram_helpers.cpp
+@@ -245,7 +245,7 @@ CustomBadge getCustomBadge(ID peerId) {
+ 	const auto starkBadge = peer->isSelf()
+ 		? starkSettings.starkBadgeOwn()
+ 		: (starkSettings.starkBadgeOthers()
+-			&& !Starkgram::BadgeTextForPeer(getBareID(peer), QString()).isEmpty());
++			&& !Starkgram::BadgeTextForPeer(getBareID(peer), peer->about()).isEmpty());
+ 	if (starkBadge) {
+ 		return Info::Profile::Badge::Content{
+ 			.badge = Info::Profile::BadgeType::Extera,

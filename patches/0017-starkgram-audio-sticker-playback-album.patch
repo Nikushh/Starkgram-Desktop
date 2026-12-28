@@ -1,0 +1,368 @@
+diff --git a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+index a4fffd0e1..dd86af5ca 100644
+--- a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+@@ -113,7 +113,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include <QtCore/QMimeData>
+ 
+ // Starkgram includes
++#include "starkgram/starkgram.h"
+ #include "starkgram/starkgram_settings.h"
++#include "data/data_document_media.h"
+ #include "starkgram/features/filters/filters_cache_controller.h"
+ #include "starkgram/utils/telegram_helpers.h"
+ 
+@@ -2878,6 +2880,16 @@ void ListWidget::elementOpenDocument(
+ 			return;
+ 		}
+ 	}
++	// Audio sticker: click plays the sound in chat (filename match +
++	// marker on the downloaded file/bytes only, no webm probing).
++	if (Starkgram::TryPlayAudioStickerInChat(
++			document->filename(),
++			document->filepath(),
++			document->activeMediaView()
++				? document->activeMediaView()->bytes()
++				: QByteArray())) {
++		return;
++	}
+ 	_delegate->listOpenDocument(document, context, showInMediaView);
+ }
+ 
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index 7c1a21935..7faea50ad 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -6,6 +6,7 @@
+ #include "starkgram/starkgram_settings.h"
+ #include "lang/lang_instance.h"
+ #include "media/audio/media_audio_capture.h"
++#include "media/audio/media_audio_track.h"
+ #include "styles/palette.h"
+ 
+ extern "C" {
+@@ -479,6 +480,59 @@ bool ValidateAudioStickerFile(const QString &path) {
+ 
+ namespace {
+ 
++std::unique_ptr<Media::Audio::Track> &AudioStickerTrack() {
++	static auto track = std::unique_ptr<Media::Audio::Track>();
++	return track;
++}
++
++bool PlayAudioStickerTrack(
++		std::unique_ptr<Media::Audio::Track> track) {
++	if (!track || track->failed()) {
++		return false;
++	}
++	// Replacing the previous track stops the previous sticker.
++	auto &current = AudioStickerTrack();
++	current = std::move(track);
++	current->playOnce();
++	return true;
++}
++
++} // namespace
++
++bool PlayAudioStickerFile(const QString &path) {
++	if (path.isEmpty() || !ValidateAudioStickerFile(path)) {
++		return false;
++	}
++	auto track = Media::Audio::Current().createTrack();
++	track->fillFromFile(path);
++	return PlayAudioStickerTrack(std::move(track));
++}
++
++bool TryPlayAudioStickerInChat(
++		const QString &filename,
++		const QString &filepath,
++		const QByteArray &bytes) {
++	if (!IsAudioStickerFilename(filename)) {
++		return false;
++	}
++	if (!filepath.isEmpty()) {
++		return PlayAudioStickerFile(filepath);
++	}
++	if (bytes.isEmpty()) {
++		return false;
++	}
++	const auto head = bytes.left(1024 * 1024);
++	if (!head.contains("STARKGRAM_AUDIO")
++			&& !head.contains("AYUGRAM_AUDIO")) {
++		return false;
++	}
++	auto track = Media::Audio::Current().createTrack();
++	track->fillFromData(bytes::make_vector(bytes));
++	return PlayAudioStickerTrack(std::move(track));
++}
++
++namespace {
++
+ // ---- Audio sticker storage (shared by albums, create flow, picker) ----
+ QString AudioAlbumsPath() {
+ 	return DataDir() + u"/audio-sticker-albums.json"_q;
+@@ -885,7 +939,11 @@ QString RunAudioStickerCreate(QWidget *parent, int albumIndex) {
+ 	dialog.setWindowFlags(dialog.windowFlags()
+ 		| Qt::WindowCloseButtonHint);
+ 	dialog.setStyleSheet(AudioDialogStyle());
+-	dialog.resize(640, 460);
++	dialog.resize(
++		std::min(640, std::max(320,
++			(parent && parent->window()
++				? parent->window()->width() - 32 : 640))),
++		460);
+ 	auto *layout = new QVBoxLayout(&dialog);
+ 	auto *nameEdit = new QLineEdit(&dialog);
+ 	nameEdit->setPlaceholderText(Tr(u"sticker_name"_q));
+@@ -1068,7 +1126,10 @@ QString RunAudioStickerCreate(QWidget *parent, int albumIndex) {
+ 				&dialog, u"Starkgram"_q, Tr(u"sticker_error"_q));
+ 			return;
+ 		}
+-		QDesktopServices::openUrl(QUrl::fromLocalFile(temp));
++		if (!PlayAudioStickerFile(temp)) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"sticker_error"_q));
++		}
+ 		QTimer::singleShot(15000, &dialog, [temp] {
+ 			QFile::remove(temp);
+ 		});
+@@ -1106,14 +1167,59 @@ void ShowAudioStickerCreate(QWidget *parent) {
+ 	}
+ }
+ 
++namespace {
++
++class ComposerPlaceFilter final : public QObject {
++public:
++	ComposerPlaceFilter(
++			std::function<void()> place,
++			QObject *parent)
++	: QObject(parent)
++	, _place(std::move(place)) {
++	}
++protected:
++	bool eventFilter(QObject *watched, QEvent *event) override {
++		switch (event->type()) {
++		case QEvent::Resize:
++		case QEvent::Move:
++		case QEvent::Show:
++		case QEvent::Hide:
++		case QEvent::FocusIn:
++		case QEvent::FocusOut:
++		case QEvent::WindowActivate:
++		case QEvent::WindowDeactivate:
++		case QEvent::PaletteChange:
++		case QEvent::StyleChange:
++		case QEvent::ApplicationPaletteChange:
++			if (_place) {
++				_place();
++			}
++			break;
++		default:
++			break;
++		}
++		return QObject::eventFilter(watched, event);
++	}
++private:
++	std::function<void()> _place;
++};
++
++} // namespace
++
+ void ShowAudioStickerAlbums(
+ 		QWidget *parent,
+ 		std::function<void(const QString &path)> sendCallback) {
+ 	auto albums = LoadAudioAlbums();
+ 	QDialog dialog(parent ? parent->window() : nullptr);
+ 	dialog.setWindowTitle(Tr(u"audio_albums"_q));
+-	dialog.resize(760, 560);
+-	dialog.setMinimumWidth(640);
++	// Responsive: never wider than the parent window, no fixed
++	// 640px minimum overflowing narrow windows/screens.
++	dialog.resize(
++		std::min(760, std::max(320,
++			(parent && parent->window()
++				? parent->window()->width() - 32 : 760))),
++		560);
++	dialog.setMinimumWidth(300);
+ 	dialog.setModal(true);
+ 	dialog.setWindowFlags(dialog.windowFlags()
+ 		| Qt::WindowCloseButtonHint);
+@@ -1130,14 +1236,14 @@ void ShowAudioStickerAlbums(
+ 		for (auto ai = 0; ai < albums.size(); ++ai) {
+ 			const auto album = albums[ai].toObject();
+ 			auto *head = new QListWidgetItem(
+-				u"📁 "_q + album.value(u"name"_q).toString(), list);
++				u"▸ "_q + album.value(u"name"_q).toString(), list);
+ 			head->setData(Qt::UserRole, ai);
+ 			head->setData(Qt::UserRole + 1, -1);
+ 			const auto stickers = album.value(u"stickers"_q).toArray();
+ 			for (auto si = 0; si < stickers.size(); ++si) {
+ 				const auto path = stickers[si].toString();
+ 				auto *item = new QListWidgetItem(
+-					u"  🎧 "_q + QFileInfo(path).fileName(), list);
++					u"  ♪ "_q + QFileInfo(path).fileName(), list);
+ 				item->setToolTip(path);
+ 				item->setData(Qt::UserRole, ai);
+ 				item->setData(Qt::UserRole + 1, si);
+@@ -1145,9 +1251,16 @@ void ShowAudioStickerAlbums(
+ 		}
+ 	};
+ 	refresh();
+-	// Two-column grid: labels keep their full width, never truncated.
+-	auto *grid = new QGridLayout();
+-	layout->addLayout(grid);
++	// Button grid inside a safety scroll area: two columns when
++	// wide, one column under the threshold, every button reachable.
++	auto *buttonScroll = new QScrollArea(&dialog);
++	buttonScroll->setWidgetResizable(true);
++	buttonScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
++	buttonScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
++	auto *buttonHost = new QWidget(buttonScroll);
++	auto *grid = new QGridLayout(buttonHost);
++	buttonScroll->setWidget(buttonHost);
++	layout->addWidget(buttonScroll);
+ 	auto *createSticker = AudioButton(u"create_sticker"_q, &dialog);
+ 	auto *createAlbum = AudioButton(u"create_album"_q, &dialog);
+ 	auto *rename = AudioButton(u"rename_album"_q, &dialog);
+@@ -1158,21 +1271,34 @@ void ShowAudioStickerAlbums(
+ 	auto *delSticker = AudioButton(u"delete_sticker"_q, &dialog);
+ 	auto *send = AudioButton(u"send_sticker"_q, &dialog);
+ 	auto *back = AudioButton(u"back"_q, &dialog);
+-	grid->addWidget(createSticker, 0, 0);
+-	grid->addWidget(createAlbum, 0, 1);
+-	grid->addWidget(rename, 1, 0);
+-	grid->addWidget(delAlbum, 1, 1);
+-	grid->addWidget(importBtn, 2, 0);
+-	grid->addWidget(play, 2, 1);
+-	grid->addWidget(move, 3, 0);
+-	grid->addWidget(delSticker, 3, 1);
+-	if (sendCallback) {
+-		grid->addWidget(send, 4, 0);
+-		grid->addWidget(back, 4, 1);
+-	} else {
++	if (!sendCallback) {
+ 		send->hide();
+-		grid->addWidget(back, 4, 0);
+ 	}
++	const auto albumButtons = QVector<QPushButton*>{
++		createSticker, createAlbum, rename, delAlbum, importBtn,
++		play, move, delSticker, send, back,
++	};
++	for (const auto button : albumButtons) {
++		button->setSizePolicy(
++			QSizePolicy::Expanding, QSizePolicy::Fixed);
++	}
++	const auto relayoutButtons = [&dialog, grid, albumButtons] {
++		const auto columns = (dialog.width() >= 560) ? 2 : 1;
++		while (grid->count() > 0) {
++			grid->takeAt(0);
++		}
++		for (auto i = 0, slot = 0; i < albumButtons.size(); ++i) {
++			if (albumButtons[i]->isHidden()) {
++				continue;
++			}
++			grid->addWidget(
++				albumButtons[i], slot / columns, slot % columns);
++			++slot;
++		}
++	};
++	relayoutButtons();
++	dialog.installEventFilter(
++		new ComposerPlaceFilter(relayoutButtons, &dialog));
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+ 	layout->addWidget(buttons);
+ 	const auto cur = [&] {
+@@ -1266,8 +1392,9 @@ void ShowAudioStickerAlbums(
+ 	});
+ 	QObject::connect(play, &QPushButton::clicked, &dialog, [&] {
+ 		const auto path = selectedPath();
+-		if (!path.isEmpty() && ValidateAudioStickerFile(path)) {
+-			QDesktopServices::openUrl(QUrl::fromLocalFile(path));
++		if (!path.isEmpty() && !PlayAudioStickerFile(path)) {
++			QMessageBox::warning(
++				&dialog, u"Starkgram"_q, Tr(u"invalid_sticker"_q));
+ 		}
+ 	});
+ 	QObject::connect(move, &QPushButton::clicked, &dialog, [&] {
+@@ -1331,7 +1458,14 @@ void ShowAudioStickerAlbums(
+ 	QObject::connect(send, &QPushButton::clicked, &dialog, sendSelected);
+ 	QObject::connect(
+ 		list, &QListWidget::itemDoubleClicked, &dialog,
+-		[&](QListWidgetItem *) { sendSelected(); });
++		[&](QListWidgetItem *) {
++			if (sendCallback) {
++				sendSelected();
++			} else if (const auto path = selectedPath();
++					!path.isEmpty()) {
++				PlayAudioStickerFile(path);
++			}
++		});
+ 	QObject::connect(back, &QPushButton::clicked,
+ 		&dialog, &QDialog::reject);
+ 	QObject::connect(buttons, &QDialogButtonBox::rejected,
+@@ -1401,40 +1535,6 @@ void ApplyComposerBarStyle(const std::shared_ptr<ComposerBarState> &state) {
+ 		"background:#C1272D;color:#FFFFFF;}"_q.arg(bg, fg));
+ }
+ 
+-class ComposerPlaceFilter final : public QObject {
+-public:
+-	ComposerPlaceFilter(
+-			std::function<void()> place,
+-			QObject *parent)
+-	: QObject(parent)
+-	, _place(std::move(place)) {
+-	}
+-protected:
+-	bool eventFilter(QObject *watched, QEvent *event) override {
+-		switch (event->type()) {
+-		case QEvent::Resize:
+-		case QEvent::Move:
+-		case QEvent::Show:
+-		case QEvent::Hide:
+-		case QEvent::FocusIn:
+-		case QEvent::FocusOut:
+-		case QEvent::WindowActivate:
+-		case QEvent::WindowDeactivate:
+-		case QEvent::PaletteChange:
+-		case QEvent::StyleChange:
+-		case QEvent::ApplicationPaletteChange:
+-			if (_place) {
+-				_place();
+-			}
+-			break;
+-		default:
+-			break;
+-		}
+-		return QObject::eventFilter(watched, event);
+-	}
+-private:
+-	std::function<void()> _place;
+-};
+ 
+ std::shared_ptr<ComposerBarState> EnsureComposerBar(QWidget *field) {
+ 	const auto parent = field->parentWidget()
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.h b/Telegram/SourceFiles/starkgram/starkgram.h
+index 2f5ae8c7f..74a2f26b5 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.h
++++ b/Telegram/SourceFiles/starkgram/starkgram.h
+@@ -40,6 +40,19 @@ void ShowAudioStickerAlbums(
+ 	std::function<void(const QString &path)> sendCallback = nullptr);
+ // Standalone create flow (import/record, trim <=3s, preview, save).
+ void ShowAudioStickerCreate(QWidget *parent);
++// Internal playback (media/audio Track), never the system player.
++// PlayAudioStickerFile validates the Starkgram marker first.
++bool PlayAudioStickerFile(const QString &path);
++// In-chat click: filename match only (no probe of other webm files),
++// then marker check on the already-downloaded file/bytes. Returns
++// false when not an audio sticker or not downloaded yet, so the
++// normal open/download flow continues. Sending stays a plain .webm
++// document on purpose: forging a sticker attribute risks server
++// rejection / broken rendering on other clients.
++bool TryPlayAudioStickerInChat(
++	const QString &filename,
++	const QString &filepath,
++	const QByteArray &bytes);
+ // Floating headphones button above the composer: opens the picker,
+ // choosing a sticker sends it in the current chat via sendCallback.
+ void InstallAudioStickerButton(

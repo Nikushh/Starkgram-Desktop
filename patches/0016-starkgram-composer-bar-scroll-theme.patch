@@ -1,0 +1,393 @@
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index 5abd8a439..7c1a21935 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -6,6 +6,7 @@
+ #include "starkgram/starkgram_settings.h"
+ #include "lang/lang_instance.h"
+ #include "media/audio/media_audio_capture.h"
++#include "styles/palette.h"
+ 
+ extern "C" {
+ #include <libavcodec/avcodec.h>
+@@ -17,6 +18,9 @@ extern "C" {
+ } // extern "C"
+ 
+ #include <QDateTime>
++#include <QEvent>
++#include <QHash>
++#include <QScrollBar>
+ #include <QDesktopServices>
+ #include <QDir>
+ #include <QFile>
+@@ -1342,49 +1346,222 @@ void ShowAudioStickerAlbums(
+ 	dialog.exec();
+ }
+ 
++
++namespace {
++
++// Shared composer container (format toolbar + audio-sticker button):
++// one horizontally scrolling row inside the chat column, so narrow
++// windows scroll instead of overflowing. Colors follow the compose
++// area theme (st::historyComposeAreaBg/Fg); gold is only the border.
++// Placement is event-driven (resize/move/show/focus/palette), with
++// no polling timer.
++struct ComposerBarState {
++	QWidget *bar = nullptr;
++	QScrollArea *scroll = nullptr;
++	QWidget *inner = nullptr;
++	QWidget *formatGroup = nullptr;
++	QHBoxLayout *formatLayout = nullptr;
++	QPushButton *audioButton = nullptr;
++	QWidget *field = nullptr;
++	QTextEdit *raw = nullptr;
++	QString lastBg;
++	QString lastFg;
++	std::function<void()> place;
++};
++
++QHash<QWidget*, std::shared_ptr<ComposerBarState>> &ComposerBars() {
++	static auto bars = QHash<
++		QWidget*, std::shared_ptr<ComposerBarState>>();
++	return bars;
++}
++
++void ApplyComposerBarStyle(const std::shared_ptr<ComposerBarState> &state) {
++	const auto bg = st::historyComposeAreaBg->c.name(QColor::HexArgb);
++	const auto fg = st::historyComposeAreaFg->c.name(QColor::HexArgb);
++	if (state->lastBg == bg && state->lastFg == fg) {
++		return;
++	}
++	state->lastBg = bg;
++	state->lastFg = fg;
++	state->bar->setStyleSheet(
++		u"QWidget#starkgramComposerBar{background:%1;"
++		"border:1px solid #E8B33C;border-radius:10px;}"
++		"QScrollArea{background:transparent;border:none;}"
++		"QToolButton{color:%2;background:transparent;"
++		"border:1px solid transparent;border-radius:7px;"
++		"padding:3px 7px;font-weight:bold;}"
++		"QToolButton:hover{background:#C1272D;color:#FFFFFF;}"
++		"QToolButton:checked{background:#C1272D;"
++		"border-color:#E8B33C;color:#FFFFFF;}"
++		"QToolButton:disabled{color:%2;}"
++		"QPushButton#starkgramAudioStickerButton{color:%2;"
++		"background:%1;border:1px solid #E8B33C;border-radius:14px;"
++		"font-size:15px;font-weight:bold;}"
++		"QPushButton#starkgramAudioStickerButton:hover{"
++		"background:#C1272D;color:#FFFFFF;}"_q.arg(bg, fg));
++}
++
++class ComposerPlaceFilter final : public QObject {
++public:
++	ComposerPlaceFilter(
++			std::function<void()> place,
++			QObject *parent)
++	: QObject(parent)
++	, _place(std::move(place)) {
++	}
++protected:
++	bool eventFilter(QObject *watched, QEvent *event) override {
++		switch (event->type()) {
++		case QEvent::Resize:
++		case QEvent::Move:
++		case QEvent::Show:
++		case QEvent::Hide:
++		case QEvent::FocusIn:
++		case QEvent::FocusOut:
++		case QEvent::WindowActivate:
++		case QEvent::WindowDeactivate:
++		case QEvent::PaletteChange:
++		case QEvent::StyleChange:
++		case QEvent::ApplicationPaletteChange:
++			if (_place) {
++				_place();
++			}
++			break;
++		default:
++			break;
++		}
++		return QObject::eventFilter(watched, event);
++	}
++private:
++	std::function<void()> _place;
++};
++
++std::shared_ptr<ComposerBarState> EnsureComposerBar(QWidget *field) {
++	const auto parent = field->parentWidget()
++		? field->parentWidget() : field;
++	auto &bars = ComposerBars();
++	if (const auto i = bars.find(parent); i != bars.end()) {
++		i.value()->field = field;
++		return i.value();
++	}
++	const auto state = std::make_shared<ComposerBarState>();
++	state->field = field;
++	state->bar = new QWidget(parent);
++	state->bar->setObjectName(u"starkgramComposerBar"_q);
++	auto *outer = new QVBoxLayout(state->bar);
++	outer->setContentsMargins(2, 2, 2, 2);
++	outer->setSpacing(0);
++	state->scroll = new QScrollArea(state->bar);
++	state->scroll->setFrameShape(QFrame::NoFrame);
++	state->scroll->setWidgetResizable(false);
++	state->scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
++	state->scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
++	state->scroll->viewport()->setAutoFillBackground(false);
++	state->inner = new QWidget(state->scroll);
++	auto *layout = new QHBoxLayout(state->inner);
++	layout->setContentsMargins(3, 1, 3, 1);
++	layout->setSpacing(2);
++	state->formatGroup = new QWidget(state->inner);
++	state->formatLayout = new QHBoxLayout(state->formatGroup);
++	state->formatLayout->setContentsMargins(0, 0, 0, 0);
++	state->formatLayout->setSpacing(2);
++	layout->addWidget(state->formatGroup);
++	state->scroll->setWidget(state->inner);
++	outer->addWidget(state->scroll);
++	state->bar->hide();
++	bars.insert(parent, state);
++	QObject::connect(state->bar, &QObject::destroyed, [parent] {
++		ComposerBars().remove(parent);
++	});
++	state->place = [state] {
++		const auto &settings = StarkgramSettings::getInstance();
++		const auto field = state->field;
++		const auto parent = state->bar->parentWidget();
++		if (!field || !parent || !field->isVisible()
++				|| !parent->isVisible()) {
++			state->bar->hide();
++			return;
++		}
++		auto showFormat = settings.starkFormatToolbar()
++			&& state->raw
++			&& !state->formatLayout->isEmpty();
++		if (showFormat
++				&& state->bar->property("starkgramDismissed").toBool()) {
++			if (!state->raw->hasFocus()) {
++				state->bar->setProperty("starkgramDismissed", false);
++			}
++			showFormat = false;
++		}
++		if (showFormat && !state->raw->hasFocus()
++				&& state->raw->toPlainText().trimmed().isEmpty()) {
++			showFormat = false;
++		}
++		const auto showAudio = settings.starkAudioStickers()
++			&& state->audioButton;
++		state->formatGroup->setVisible(showFormat);
++		if (state->audioButton) {
++			state->audioButton->setVisible(showAudio);
++		}
++		if (!showFormat && !showAudio) {
++			state->bar->hide();
++			return;
++		}
++		ApplyComposerBarStyle(state);
++		state->inner->adjustSize();
++		const auto content = state->inner->sizeHint();
++		const auto available = std::max(60, parent->width() - 8);
++		const auto width = std::min(content.width() + 4, available);
++		const auto overflow = (content.width() + 4 > available);
++		const auto scrollBarHeight = overflow
++			? state->scroll->horizontalScrollBar()->sizeHint().height()
++			: 0;
++		state->inner->resize(content);
++		state->bar->resize(
++			width, content.height() + scrollBarHeight + 4);
++		const auto topLeft = field->mapTo(parent, QPoint(0, 0));
++		const auto x = std::clamp(
++			topLeft.x(), 0, std::max(0, parent->width() - width));
++		const auto y = std::max(
++			0, topLeft.y() - state->bar->height() - 4);
++		state->bar->move(x, y);
++		state->bar->raise();
++		state->bar->show();
++	};
++	const auto place = state->place;
++	auto *filter = new ComposerPlaceFilter(place, state->bar);
++	field->installEventFilter(filter);
++	parent->installEventFilter(filter);
++	if (const auto window = field->window()) {
++		window->installEventFilter(filter);
++	}
++	return state;
++}
++
++} // namespace
++
+ void InstallAudioStickerButton(
+ 		QWidget *field,
+ 		std::function<void(const QString &path)> sendCallback) {
+ 	if (!field || !field->parentWidget()) {
+ 		return;
+ 	}
+-	auto *parent = field->parentWidget();
+-	if (parent->findChild<QPushButton*>(
+-			u"starkgramAudioStickerButton"_q,
+-			Qt::FindDirectChildrenOnly)) {
++	const auto state = EnsureComposerBar(field);
++	if (state->audioButton) {
++		state->place();
+ 		return;
+ 	}
+-	auto *button = new QPushButton(u"🎧"_q, parent);
++	auto *button = new QPushButton(u"♪"_q, state->inner);
+ 	button->setObjectName(u"starkgramAudioStickerButton"_q);
+ 	button->setToolTip(Tr(u"audio_albums"_q));
+ 	button->setFocusPolicy(Qt::NoFocus);
+-	button->setFixedSize(36, 36);
+-	button->setStyleSheet(
+-		u"QPushButton{background:#2A171B;color:#FFF3D6;"
+-		"border:1px solid #E8B33C;border-radius:18px;font-size:16px;}"
+-		"QPushButton:hover{background:#C1272D;}"_q);
++	button->setFixedSize(30, 28);
++	button->setCursor(Qt::PointingHandCursor);
++	state->inner->layout()->addWidget(button);
++	state->audioButton = button;
+ 	QObject::connect(button, &QPushButton::clicked, button, [=] {
+ 		ShowAudioStickerAlbums(button, sendCallback);
+ 	});
+-	auto *timer = new QTimer(button);
+-	timer->setInterval(250);
+-	QObject::connect(timer, &QTimer::timeout, button, [=] {
+-		const auto enabled = StarkgramSettings::getInstance()
+-			.starkAudioStickers();
+-		const auto visible = enabled && field->isVisible()
+-			&& parent->isVisible();
+-		button->setVisible(visible);
+-		if (!visible) {
+-			return;
+-		}
+-		const auto topLeft = field->mapTo(parent, QPoint(0, 0));
+-		button->move(
+-			std::max(0, topLeft.x() + field->width() - 44),
+-			std::max(0, topLeft.y() - 44));
+-		button->raise();
+-	});
+-	timer->start();
+-	button->hide();
++	state->place();
+ }
+ 
+ void RecordBadgeSignal(qint64 peerId) {
+@@ -1456,29 +1633,15 @@ void InstallFormatToolbar(QWidget *field, QTextEdit *raw) {
+ 	if (!field || !raw) {
+ 		return;
+ 	}
+-	const auto parent = field->parentWidget()
+-		? field->parentWidget() : field;
+-	if (const auto existing = parent->findChild<QWidget*>(
+-			u"starkgramFormatToolbar"_q)) {
+-		existing->setProperty("starkgramDismissed", false);
++	const auto state = EnsureComposerBar(field);
++	state->raw = raw;
++	if (!state->formatLayout->isEmpty()) {
++		state->bar->setProperty("starkgramDismissed", false);
++		state->place();
+ 		return;
+ 	}
+-	auto *bar = new QWidget(parent);
+-	bar->setObjectName(u"starkgramFormatToolbar"_q);
+-	bar->setStyleSheet(
+-		u"QWidget#starkgramFormatToolbar{"
+-		"background:rgba(23,16,18,235);"
+-		"border:1px solid #E8B33C;border-radius:10px;}"
+-		"QToolButton{color:#FFF3D6;background:transparent;"
+-		"border:1px solid transparent;border-radius:7px;"
+-		"padding:3px 7px;font-weight:bold;}"
+-		"QToolButton:hover{background:#C1272D;}"
+-		"QToolButton:checked{background:#C1272D;"
+-		"border-color:#E8B33C;color:#FFFFFF;}"
+-		"QToolButton:disabled{color:rgba(255,243,214,90);}"_q);
+-	auto *layout = new QHBoxLayout(bar);
+-	layout->setContentsMargins(5, 3, 5, 3);
+-	layout->setSpacing(2);
++	const auto bar = state->formatGroup;
++	auto *layout = state->formatLayout;
+ 	struct Action {
+ 		QString label;
+ 		QString marker;
+@@ -1489,7 +1652,7 @@ void InstallFormatToolbar(QWidget *field, QTextEdit *raw) {
+ 		{ u"I"_q, u"__"_q, u"format_italic"_q },
+ 		{ u"U"_q, u"++"_q, u"format_underline"_q },
+ 		{ u"S"_q, u"~~"_q, u"format_strike"_q },
+-		{ u"👁"_q, u"||"_q, u"format_spoiler"_q },
++		{ u"◐"_q, u"||"_q, u"format_spoiler"_q },
+ 		{ u"</>"_q, u"`"_q, u"format_mono"_q },
+ 		{ u"❝"_q, u"> "_q, u"format_quote"_q },
+ 		{ u"{}"_q, u"```"_q, u"format_code"_q },
+@@ -1552,9 +1715,9 @@ void InstallFormatToolbar(QWidget *field, QTextEdit *raw) {
+ 	close->setFocusPolicy(Qt::NoFocus);
+ 	close->setCursor(Qt::PointingHandCursor);
+ 	layout->addWidget(close);
+-	QObject::connect(close, &QToolButton::clicked, bar, [bar, raw] {
+-		bar->setProperty("starkgramDismissed", true);
+-		bar->hide();
++	QObject::connect(close, &QToolButton::clicked, bar, [state, raw] {
++		state->bar->setProperty("starkgramDismissed", true);
++		state->place();
+ 		raw->setFocus();
+ 	});
+ 	const auto refreshState = [raw, buttons, actions] {
+@@ -1570,42 +1733,15 @@ void InstallFormatToolbar(QWidget *field, QTextEdit *raw) {
+ 			(*buttons)[i]->setEnabled(!text.trimmed().isEmpty());
+ 		}
+ 	};
+-	QObject::connect(raw, &QTextEdit::textChanged, bar, refreshState);
++	QObject::connect(raw, &QTextEdit::textChanged, bar,
++		[refreshState, state] {
++			refreshState();
++			state->place();
++		});
++	raw->installEventFilter(
++		new ComposerPlaceFilter(state->place, state->bar));
+ 	refreshState();
+-	bar->adjustSize();
+-	bar->hide();
+-	const auto place = [field, raw, bar] {
+-		if (!StarkgramSettings::getInstance().starkFormatToolbar()
+-				|| !field->isVisible()
+-				|| !field->window()->isActiveWindow()) {
+-			bar->hide();
+-			return;
+-		}
+-		if (bar->property("starkgramDismissed").toBool()) {
+-			if (!raw->hasFocus()) {
+-				bar->setProperty("starkgramDismissed", false);
+-			}
+-			bar->hide();
+-			return;
+-		}
+-		if (!raw->hasFocus() && raw->toPlainText().trimmed().isEmpty()) {
+-			bar->hide();
+-			return;
+-		}
+-		const auto parent = bar->parentWidget();
+-		const auto topLeft = field->mapTo(parent, QPoint(0, 0));
+-		const auto x = std::clamp(
+-			topLeft.x(), 0,
+-			std::max(0, parent->width() - bar->width()));
+-		const auto y = std::max(0, topLeft.y() - bar->height() - 4);
+-		bar->move(x, y);
+-		bar->raise();
+-		bar->show();
+-	};
+-	auto *timer = new QTimer(bar);
+-	QObject::connect(timer, &QTimer::timeout, bar, place);
+-	timer->start(250);
+-	place();
++	state->place();
+ }
+ 
+ QString CountdownText() {
+@@ -1646,7 +1782,7 @@ QString TranscriptionUnavailableReason() {
+ 	return OnDeviceTranscriptionAvailable() ? QString() : Tr(u"transcription_unavailable"_q);
+ }
+ 
+-// --- Leadgram-equivalent customization (original red/gold UI) ---
++// --- Starkgram customization (original red/gold UI) ---
+ namespace {
+ 
+ QColor StarkRed() { return QColor(0xC1, 0x27, 0x2D); }

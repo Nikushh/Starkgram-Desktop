@@ -1,0 +1,100 @@
+diff --git a/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp b/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp
+index 32931bd9e..cd682bfe4 100644
+--- a/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp
++++ b/Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp
+@@ -2027,6 +2027,13 @@ Ui::VideoUserpic *InnerWidget::validateVideoUserpic(
+ 	if (i != end(_videoUserpics)) {
+ 		return i->second.get();
+ 	}
++	// Visible-only budget: validate runs from paint, and the map
++	// must not retain a decoding reader for every peer ever seen.
++	// Pointers are used immediately by the painting row, so
++	// clearing here cannot dangle a live paint.
++	if (_videoUserpics.size() >= 32) {
++		_videoUserpics.clear();
++	}
+ 	const auto repaint = [=] {
+ 		updateDialogRow({ history, FullMsgId() });
+ 		updateSearchResult(history->peer);
+diff --git a/Telegram/SourceFiles/history/history_inner_widget.cpp b/Telegram/SourceFiles/history/history_inner_widget.cpp
+index 79d95aff2..2cb0c1a33 100644
+--- a/Telegram/SourceFiles/history/history_inner_widget.cpp
++++ b/Telegram/SourceFiles/history/history_inner_widget.cpp
+@@ -1992,6 +1992,13 @@ HistoryInner::VideoUserpic *HistoryInner::validateVideoUserpic(
+ 	if (i != end(_videoUserpics)) {
+ 		return i->second.get();
+ 	}
++	// Visible-only budget: validate runs from paint, and the map
++	// must not retain a decoding reader for every peer ever seen.
++	// Pointers are used immediately by the painting row, so
++	// clearing here cannot dangle a live paint.
++	if (_videoUserpics.size() >= 32) {
++		_videoUserpics.clear();
++	}
+ 	const auto repaint = [=] {
+ 		if (hasPendingResizedItems()) {
+ 			return;
+diff --git a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+index dd86af5ca..7ee043225 100644
+--- a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+@@ -3896,6 +3896,13 @@ ListWidget::VideoUserpic *ListWidget::validateVideoUserpic(
+ 	if (i != end(_videoUserpics)) {
+ 		return i->second.get();
+ 	}
++	// Visible-only budget: validate runs from paint, and the map
++	// must not retain a decoding reader for every peer ever seen.
++	// Pointers are used immediately by the painting row, so
++	// clearing here cannot dangle a live paint.
++	if (_videoUserpics.size() >= 32) {
++		_videoUserpics.clear();
++	}
+ 	const auto repaint = [=] {
+ 		if (_resizePending) {
+ 			return;
+diff --git a/Telegram/SourceFiles/history/view/history_view_message.cpp b/Telegram/SourceFiles/history/view/history_view_message.cpp
+index 906db3a0f..a06c474be 100644
+--- a/Telegram/SourceFiles/history/view/history_view_message.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_message.cpp
+@@ -2093,17 +2093,31 @@ void Message::draw(Painter &p, const PaintContext &context) const {
+ 			if (stark.glassStyle() != 0) {
+ 				// Glass veil over the bubble: style picks the tint,
+ 				// transparency lightens it, color amount mixes red/gold.
+-				auto veil = QColor(0xFF, 0xF3, 0xD6);
+-				if (stark.glassStyle() == 1) {
+-					veil = QColor(0xC1, 0x27, 0x2D);
+-				} else if (stark.glassStyle() == 3) {
+-					veil = QColor(0xE8, 0xB3, 0x3C);
++				// Brush/pen cached across bubbles (main-thread paint),
++				// rebuilt only when a glass setting changes.
++				static auto cachedBrush = QBrush();
++				static auto cachedPen = QPen();
++				static auto cachedKey = -1;
++				const auto key = (stark.glassStyle() << 16)
++					| (stark.glassTransparency() << 8)
++					| stark.glassColorAmount();
++				if (key != cachedKey) {
++					cachedKey = key;
++					auto veil = QColor(0xFF, 0xF3, 0xD6);
++					if (stark.glassStyle() == 1) {
++						veil = QColor(0xC1, 0x27, 0x2D);
++					} else if (stark.glassStyle() == 3) {
++						veil = QColor(0xE8, 0xB3, 0x3C);
++					}
++					const auto alpha =
++						(100 - stark.glassTransparency())
++						* (20 + stark.glassColorAmount()) / 100;
++					veil.setAlpha(std::clamp(alpha, 0, 160));
++					cachedBrush = QBrush(veil);
++					cachedPen = QPen(QColor(0xE8, 0xB3, 0x3C, 120), 1.);
+ 				}
+-				const auto alpha = (100 - stark.glassTransparency())
+-					* (20 + stark.glassColorAmount()) / 100;
+-				veil.setAlpha(std::clamp(alpha, 0, 160));
+-				p.setPen(QPen(QColor(0xE8, 0xB3, 0x3C, 120), 1.));
+-				p.setBrush(veil);
++				p.setPen(cachedPen);
++				p.setBrush(cachedBrush);
+ 				p.drawRoundedRect(QRectF(g), radius, radius);
+ 			}
+ 			if (data()->isDeleted() && stark.deletedTintEnabled()) {

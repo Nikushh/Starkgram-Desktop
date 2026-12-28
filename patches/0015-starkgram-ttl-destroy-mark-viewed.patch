@@ -1,0 +1,278 @@
+diff --git a/Telegram/SourceFiles/apiwrap.cpp b/Telegram/SourceFiles/apiwrap.cpp
+index 6efa3214b..9020eca86 100644
+--- a/Telegram/SourceFiles/apiwrap.cpp
++++ b/Telegram/SourceFiles/apiwrap.cpp
+@@ -1613,6 +1613,28 @@ void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
+ 	}
+ }
+ 
++void ApiWrap::markContentsReadExplicit(not_null<HistoryItem*> item) {
++	if (!item->isRegular()) {
++		return;
++	}
++	// Explicit "destroy and mark as viewed": the sender must see the
++	// view even in Ghost Mode, and keepUnread must not swallow it.
++	item->markContentsRead(true);
++	const auto ids = MTP_vector<MTPint>(1, MTP_int(item->id));
++	if (const auto channel = item->history()->peer->asChannel()) {
++		request(MTPchannels_ReadMessageContents(
++			channel->inputChannel(),
++			ids
++		)).send();
++	} else {
++		request(MTPmessages_ReadMessageContents(
++			ids
++		)).done([=](const MTPmessages_AffectedMessages &result) {
++			applyAffectedMessages(result);
++		}).send();
++	}
++}
++
+ void ApiWrap::deleteAllFromParticipant(
+ 		not_null<ChannelData*> channel,
+ 		not_null<PeerData*> from) {
+diff --git a/Telegram/SourceFiles/apiwrap.h b/Telegram/SourceFiles/apiwrap.h
+index 7f7d01548..9e6657ff5 100644
+--- a/Telegram/SourceFiles/apiwrap.h
++++ b/Telegram/SourceFiles/apiwrap.h
+@@ -261,6 +261,8 @@ public:
+ 	void markContentsRead(
+ 		const base::flat_set<not_null<HistoryItem*>> &items);
+ 	void markContentsRead(not_null<HistoryItem*> item);
++	// Starkgram: explicit user action, bypasses Ghost for this item only.
++	void markContentsReadExplicit(not_null<HistoryItem*> item);
+ 
+ 	void deleteAllFromParticipant(
+ 		not_null<ChannelData*> channel,
+diff --git a/Telegram/SourceFiles/history/history_item.cpp b/Telegram/SourceFiles/history/history_item.cpp
+index 5ac579ca5..b94a93a3f 100644
+--- a/Telegram/SourceFiles/history/history_item.cpp
++++ b/Telegram/SourceFiles/history/history_item.cpp
+@@ -94,6 +94,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "styles/style_dialogs.h"
+ 
+ // Starkgram includes
++#include "starkgram/starkgram.h"
+ #include "starkgram/starkgram_settings.h"
+ #include "starkgram/data/messages_storage.h"
+ #include "starkgram/features/filters/filters_controller.h"
+@@ -120,6 +121,18 @@ template <typename T>
+ 		not_null<HistoryItem*> item,
+ 		const MTPMessageMedia &media) {
+ 	const auto &settings = StarkgramSettings::getInstance();
++	// A destroyed (tombstoned) item must stay a placeholder after
++	// restart even when deleted-message saving is on.
++	if (!item->out()
++			&& settings.ttlMediaBurned(item->starkgramTtlMediaKey())) {
++		return media.match([](const MTPDmessageMediaPhoto &data) {
++			return data.vttl_seconds().has_value();
++		}, [](const MTPDmessageMediaDocument &data) {
++			return data.vttl_seconds().has_value() && data.is_video();
++		}, [](const auto &) {
++			return false;
++		});
++	}
+ 	if (settings.saveDeletedMessages()) {
+ 		return false;
+ 	}
+@@ -3189,13 +3202,42 @@ bool HistoryItem::isStarkgramTtlMediaViewed() const {
+ 	return isStarkgramReusableTtlMedia() && isBurnt();
+ }
+ 
++bool HistoryItem::isStarkgramTtlMediaDestroyed() const {
++	const auto media = _media.get();
++	if (!media || out() || !media->ttlSeconds()) {
++		return false;
++	}
++	const auto document = media->document();
++	if (!media->photo()
++			&& !(document && document->isVideoFile())) {
++		return false;
++	}
++	return StarkgramSettings::getInstance().ttlMediaBurned(
++		starkgramTtlMediaKey());
++}
++
++void HistoryItem::destroyStarkgramTtlMediaMarkViewed() {
++	if (!isStarkgramReusableTtlMedia()) {
++		return;
++	}
++	// Send the view receipt first (explicit Ghost bypass for this
++	// item only), then purge locally: the receipt must not depend on
++	// the placeholder conversion below.
++	_history->session().api().markContentsReadExplicit(this);
++	burnStarkgramTtlMediaLocally();
++}
++
+ void HistoryItem::burnStarkgramTtlMediaLocally() {
+-	if (!isStarkgramTtlMediaViewed()) {
++	if (!isStarkgramReusableTtlMedia()) {
+ 		return;
+ 	}
+-	// Local only: tombstone, saved history, cache and the local
+-	// message. Nothing is sent to the server and copies already
+-	// saved to files/gallery are not touched.
++	// Local purge only: tombstone, saved history and cache. The
++	// bubble stays as a destroyed placeholder (never a black media
++	// overlay on reopen), and copies already saved to files/gallery
++	// are not touched.
++	const auto media = this->media();
++	const auto document = media ? media->document() : nullptr;
++	const auto isVideo = (document != nullptr);
+ 	StarkgramSettings::getInstance().addBurnedTtlMedia(
+ 		starkgramTtlMediaKey());
+ 	StarkgramMessages::removeDeletedMessage(this);
+@@ -3205,8 +3247,7 @@ void HistoryItem::burnStarkgramTtlMediaLocally() {
+ 	}
+ 	unarmMediaDestroy();
+ 	applyTTL(0);
+-	const auto media = this->media();
+-	if (const auto document = media ? media->document() : nullptr) {
++	if (document) {
+ 		document->cancel();
+ 		if (const auto active = document->activeMediaView()) {
+ 			active->setBytes(QByteArray());
+@@ -3217,7 +3258,15 @@ void HistoryItem::burnStarkgramTtlMediaLocally() {
+ 	} else if (const auto photo = media ? media->photo() : nullptr) {
+ 		photo->clearLocalCache();
+ 	}
+-	_history->owner().destroyMessageWithCacheCleanup(this);
++	const auto wasServiceMessage = _isServiceMessage;
++	applyEditionToHistoryCleared();
++	_isServiceMessage = wasServiceMessage;
++	updateServiceText(PreparedServiceText{ TextWithEntities{
++		Starkgram::Tr(isVideo
++			? u"ttl_destroyed_video"_q
++			: u"ttl_destroyed_photo"_q) } });
++	_flags |= MessageFlag::ReactionsAllowed;
++	_history->owner().requestItemViewRefresh(this);
+ }
+ void HistoryItem::clearMediaAsExpired() {
+ 	const auto media = this->media();
+diff --git a/Telegram/SourceFiles/history/history_item.h b/Telegram/SourceFiles/history/history_item.h
+index b52fbfb55..ba7b3bfc9 100644
+--- a/Telegram/SourceFiles/history/history_item.h
++++ b/Telegram/SourceFiles/history/history_item.h
+@@ -287,7 +287,11 @@ public:
+ 	[[nodiscard]] QString starkgramTtlMediaKey() const;
+ 	[[nodiscard]] bool isStarkgramReusableTtlMedia() const;
+ 	[[nodiscard]] bool isStarkgramTtlMediaViewed() const;
++	[[nodiscard]] bool isStarkgramTtlMediaDestroyed() const;
+ 	void burnStarkgramTtlMediaLocally();
++	// Explicit: mark viewed for the sender (Ghost bypass, this item
++	// only), then destroy locally leaving a placeholder in the bubble.
++	void destroyStarkgramTtlMediaMarkViewed();
+ 	[[nodiscard]] TimeId mediaDestroyAt() const;
+ 	void markReactionsRead();
+ 	void markPollVotesRead();
+diff --git a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+index bf70d328a..a4fffd0e1 100644
+--- a/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_list_widget.cpp
+@@ -2861,6 +2861,11 @@ void ListWidget::hideElementOverlay() {
+ void ListWidget::elementOpenPhoto(
+ 		not_null<PhotoData*> photo,
+ 		FullMsgId context) {
++	if (const auto item = session().data().message(context)) {
++		if (item->isStarkgramTtlMediaDestroyed()) {
++			return;
++		}
++	}
+ 	_delegate->listOpenPhoto(photo, context);
+ }
+ 
+@@ -2868,6 +2873,11 @@ void ListWidget::elementOpenDocument(
+ 		not_null<DocumentData*> document,
+ 		FullMsgId context,
+ 		bool showInMediaView) {
++	if (const auto item = session().data().message(context)) {
++		if (item->isStarkgramTtlMediaDestroyed()) {
++			return;
++		}
++	}
+ 	_delegate->listOpenDocument(document, context, showInMediaView);
+ }
+ 
+diff --git a/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp b/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp
+index 2081f84a8..2ebc6b6db 100644
+--- a/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp
++++ b/Telegram/SourceFiles/media/view/media_view_overlay_widget.cpp
+@@ -2564,7 +2564,7 @@ void OverlayWidget::fillContextMenuActions(
+ 			[=] { deleteMedia(); },
+ 			&st::mediaMenuIconDelete);
+ 	}
+-	if (_message && _message->isStarkgramTtlMediaViewed()) {
++	if (_message && _message->isStarkgramReusableTtlMedia()) {
+ 		const auto burnItemId = _message->fullId();
+ 		const auto burnSession = _session;
+ 		addAction(
+@@ -2581,7 +2581,7 @@ void OverlayWidget::fillContextMenuActions(
+ 				if (burnSession) {
+ 					if (const auto item
+ 							= burnSession->data().message(burnItemId)) {
+-						item->burnStarkgramTtlMediaLocally();
++						item->destroyStarkgramTtlMediaMarkViewed();
+ 					}
+ 				}
+ 			},
+@@ -4822,6 +4822,11 @@ void OverlayWidget::show(OpenRequest request) {
+ 	const auto photo = story ? story->photo() : request.photo();
+ 	const auto call = story ? story->call() : request.call();
+ 	const auto contextItem = request.item();
++	if (contextItem && contextItem->isStarkgramTtlMediaDestroyed()) {
++		// Destroyed/expired placeholder in the bubble: never open a
++		// black overlay over empty media.
++		return;
++	}
+ 	const auto contextPeer = request.peer();
+ 	const auto contextTopicRootId = request.topicRootId();
+ 	const auto contextMonoforumPeerId = request.monoforumPeerId();
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index ba2be2ca8..5abd8a439 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -325,10 +325,12 @@ const Entry kEntries[] = {
+ 	{"silent_always","Sempre","Always","Всегда"},
+ 	{"font_preview_text","Starkgram — anteprima font 1234567890","Starkgram — font preview 1234567890","Starkgram — предпросмотр шрифта 1234567890"},
+ 	{"reusable_ttl_media","Foto/video a tempo riutilizzabili","Reusable view-once/timed photos & videos","Повторный просмотр фото/видео с таймером"},
+-	{"reusable_ttl_media_desc","Le foto e i video in arrivo con timer o visualizzazione singola restano riapribili più volte e salvabili in file/galleria finché non li elimini con Burn. Chat segrete: su Desktop non esistono, quindi non c'è nulla da sbloccare. Media a pagamento: esclusi, mai sbloccati.","Incoming timed or view-once photos and videos stay reopenable multiple times and can be saved to files/gallery until you delete them with Burn. Secret chats: they do not exist on Desktop, so there is nothing to unlock. Paid media: excluded, never unlocked.","Входящие фото и видео с таймером или однократным просмотром можно открывать несколько раз и сохранять в файлы/галерею, пока вы не удалите их через Burn. Секретных чатов на Desktop нет, разблокировать нечего. Платные медиа: исключены, никогда не разблокируются."},
+-	{"reusable_ttl_note","Starkgram: puoi rivedere questo media più volte e salvarlo. Usa Burn nel menu per eliminarlo definitivamente da questo dispositivo.","Starkgram: you can view this media multiple times and save it. Use Burn in the menu to delete it permanently from this device.","Starkgram: это медиа можно просматривать несколько раз и сохранять. Используйте Burn в меню, чтобы окончательно удалить его с этого устройства."},
+-	{"burn_ttl_media","🔥 Burn — elimina definitivamente","🔥 Burn — delete permanently","🔥 Burn — удалить окончательно"},
+-	{"burn_ttl_confirm","Eliminare definitivamente questo media da questo dispositivo? Vengono rimossi cache locale, cronologia salvata Starkgram e il messaggio locale, e non ricomparirà dopo il riavvio. Non viene eliminato dal server né dall'altra persona, e le copie già salvate in file/galleria restano.","Permanently delete this media from this device? The local cache, Starkgram saved history and the local message are removed, and it will not reappear after restart. It is not deleted from the server or for the other person, and copies already saved to files/gallery remain.","Окончательно удалить это медиа с этого устройства? Локальный кэш, сохранённая история Starkgram и локальное сообщение будут удалены, после перезапуска оно не появится. С сервера и у собеседника оно не удаляется, уже сохранённые в файлы/галерею копии останутся."},
++	{"reusable_ttl_media_desc","Le foto e i video in arrivo con timer o visualizzazione singola restano riapribili più volte e salvabili in file/galleria finché non li distruggi dal menu. Chat segrete: su Desktop non esistono, quindi non c'è nulla da sbloccare. Media a pagamento: esclusi, mai sbloccati.","Incoming timed or view-once photos and videos stay reopenable multiple times and can be saved to files/gallery until you destroy them from the menu. Secret chats: they do not exist on Desktop, so there is nothing to unlock. Paid media: excluded, never unlocked.","Входящие фото и видео с таймером или однократным просмотром можно открывать несколько раз и сохранять в файлы/галерею, пока вы не уничтожите их из меню. Секретных чатов на Desktop нет, разблокировать нечего. Платные медиа: исключены, никогда не разблокируются."},
++	{"reusable_ttl_note","Starkgram: puoi rivedere questo media più volte e salvarlo. Usa «Distruggi e segna come vista» nel menu per distruggerlo su questo dispositivo segnandolo visto al mittente.","Starkgram: you can view this media multiple times and save it. Use Destroy and mark as viewed in the menu to destroy it on this device and mark it viewed for the sender.","Starkgram: это медиа можно просматривать несколько раз и сохранять. Используйте «Уничтожить и отметить просмотренным» в меню, чтобы уничтожить его на этом устройстве и отметить просмотр отправителю."},
++	{"burn_ttl_media","Distruggi e segna come vista","Destroy and mark as viewed","Уничтожить и отметить просмотренным"},
++	{"ttl_destroyed_photo","Foto a tempo distrutta su questo dispositivo","Timed photo destroyed on this device","Фото с таймером уничтожено на этом устройстве"},
++	{"ttl_destroyed_video","Video a tempo distrutto su questo dispositivo","Timed video destroyed on this device","Видео с таймером уничтожено на этом устройстве"},
++	{"burn_ttl_confirm","Distruggere questo media su questo dispositivo e segnarlo come visto al mittente? Il mittente vedrà che è stato visto anche con Ghost Mode attivo, solo per questo media. Vengono rimossi cache locale e cronologia salvata Starkgram e resta un segnaposto in chat; non ricomparirà dopo il riavvio. Le copie già salvate in file/galleria restano.","Destroy this media on this device and mark it as viewed for the sender? The sender will see it was viewed even with Ghost Mode on, for this media only. The local cache and Starkgram saved history are removed and a placeholder stays in the chat; it will not reappear after restart. Copies already saved to files/gallery remain.","Уничтожить это медиа на этом устройстве и отметить его просмотренным для отправителя? Отправитель увидит просмотр даже при включённом Ghost Mode, только для этого медиа. Локальный кэш и сохранённая история Starkgram будут удалены, в чате останется заглушка; после перезапуска оно не появится. Уже сохранённые копии останутся."},
+ };
+ 
+ QString DataDir() {
+diff --git a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
+index bad6e4972..70468ab7b 100644
+--- a/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/context_menu/context_menu.cpp
+@@ -1159,11 +1159,9 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 
+ void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 	if (item->isStarkgramReusableTtlMedia()) {
+-		// Dedicated Burn appears only after the media was viewed and
+-		// deletes locally only (cache, saved history, local message).
+-		if (!item->isStarkgramTtlMediaViewed()) {
+-			return;
+-		}
++		// Explicit destroy: marks the media viewed for the sender
++		// (Ghost bypass for this item only) and purges it locally,
++		// leaving a placeholder. Available before opening it too.
+ 		const auto history = item->history();
+ 		const auto itemId = item->fullId();
+ 		menu->addAction(Starkgram::Tr(u"burn_ttl_media"_q), [=] {
+@@ -1175,7 +1173,7 @@ void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+ 				return;
+ 			}
+ 			if (const auto item = history->owner().message(itemId)) {
+-				item->burnStarkgramTtlMediaLocally();
++				item->destroyStarkgramTtlMediaMarkViewed();
+ 			}
+ 		}, &st::starkgramMenuIconTTLAny);
+ 		return;

@@ -1,0 +1,384 @@
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index 7faea50ad..535e13b89 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -1888,6 +1888,13 @@ namespace {
+ QColor StarkRed() { return QColor(0xC1, 0x27, 0x2D); }
+ QColor StarkGold() { return QColor(0xE8, 0xB3, 0x3C); }
+ 
++// Apply a slider value live; persist debounced, flushed on close.
++void DeferredApply(const std::function<void()> &apply) {
++	StarkgramSettings::beginDeferredSave();
++	apply();
++	StarkgramSettings::endDeferredSave();
++}
++
+ void StyleStarkDialog(QDialog &dialog) {
+ 	dialog.setStyleSheet(u"QDialog{background:#171012;color:#FFF3D6;}"
+ 		"QLabel,QCheckBox{color:#FFF3D6;}"
+@@ -2085,7 +2092,10 @@ void ShowDeletedMessagesConfig(QWidget *parent) {
+ 	layout->addWidget(opacity);
+ 	QObject::connect(opacity, &QSlider::valueChanged, &dialog,
+ 		[preview](int v) {
+-			StarkgramSettings::getInstance().setStarkDeletedOpacity(v);
++			DeferredApply([v] {
++				StarkgramSettings::getInstance()
++					.setStarkDeletedOpacity(v);
++			});
+ 			preview->refresh();
+ 		});
+ 	AddCheck(layout, &dialog, Tr(u"deleted_strikethrough"_q),
+@@ -2119,8 +2129,10 @@ void ShowDeletedMessagesConfig(QWidget *parent) {
+ 	layout->addWidget(width);
+ 	QObject::connect(width, &QSlider::valueChanged, &dialog,
+ 		[preview](int v) {
+-			StarkgramSettings::getInstance()
+-				.setStarkDeletedOutlineWidth(v);
++			DeferredApply([v] {
++				StarkgramSettings::getInstance()
++					.setStarkDeletedOutlineWidth(v);
++			});
+ 			preview->refresh();
+ 		});
+ 	AddExclusions(layout, &dialog, false, preview);
+@@ -2169,7 +2181,9 @@ void ShowEditHistoryConfig(QWidget *parent) {
+ 	layout->addWidget(fade);
+ 	QObject::connect(fade, &QSlider::valueChanged, &dialog,
+ 		[preview](int v) {
+-			StarkgramSettings::getInstance().setEditedOldFade(v);
++			DeferredApply([v] {
++				StarkgramSettings::getInstance().setEditedOldFade(v);
++			});
+ 			preview->refresh();
+ 		});
+ 	AddCheck(layout, &dialog,
+@@ -2318,7 +2332,10 @@ void ShowGlassBubblesConfig(QWidget *parent) {
+ 		slider->setValue(value);
+ 		layout->addWidget(slider);
+ 		QObject::connect(slider, &QSlider::valueChanged, &dialog,
+-			[apply, preview](int v) { apply(v); preview->refresh(); });
++			[apply, preview](int v) {
++				DeferredApply([apply, v] { apply(v); });
++				preview->refresh();
++			});
+ 	};
+ 	addSlider(Tr(u"glass_transparency"_q), s.glassTransparency(),
+ 		[](int v) {
+@@ -2507,7 +2524,7 @@ void ShowBadgeConfig(QWidget *parent) {
+ 	for (auto i = 0; i < variants.size(); ++i) {
+ 		const auto &[name, color] = variants[i];
+ 		auto *button = new QPushButton(
+-			u"✈ Starkgram · "_q + name, &dialog);
++			u"Starkgram · "_q + name, &dialog);
+ 		const auto fg = (color.lightness() > 160)
+ 			? u"#3A0D10"_q : u"#FFF3D6"_q;
+ 		button->setStyleSheet(
+@@ -2515,9 +2532,14 @@ void ShowBadgeConfig(QWidget *parent) {
+ 			"border-radius:14px;padding:8px;font-weight:bold;"_q
+ 				.arg(color.name(), fg));
+ 		layout->addWidget(button);
+-		QObject::connect(button, &QPushButton::clicked, &dialog, [i] {
+-			StarkgramSettings::getInstance().setBadgeVariant(i);
+-		});
++		QObject::connect(button, &QPushButton::clicked, &dialog,
++			[&dialog, i, name] {
++				// Applies + repaints the chat list immediately;
++				// the dialog stays open for comparison.
++				StarkgramSettings::getInstance().setBadgeVariant(i);
++				dialog.setWindowTitle(
++					Tr(u"badge_title"_q) + u" · "_q + name);
++			});
+ 	}
+ 	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
+ 	reset->setMinimumWidth(reset->fontMetrics().horizontalAdvance(
+@@ -2597,6 +2619,11 @@ void ShowOrderedConfig(
+ 		u"border:1px solid #E8B33C;border-radius:10px;padding:10px;"
+ 		"background:#241418;color:#FFF3D6;"_q);
+ 	layout->addWidget(previewLabel);
++	// Live preview: reflects every check/combo/slider/option change
++	// immediately, with the current values, before closing.
++	const auto previewBase = preview;
++	const auto refreshPreview = std::make_shared<
++		std::function<void()>>();
+ 	section(Tr(u"cfg_options"_q));
+ 	auto *scroll = new QScrollArea(&dialog);
+ 	scroll->setWidgetResizable(true);
+@@ -2605,8 +2632,13 @@ void ShowOrderedConfig(
+ 	auto *innerLayout = new QVBoxLayout(inner);
+ 	scroll->setWidget(inner);
+ 	layout->addWidget(scroll);
++	auto checkWidgets = QVector<QCheckBox*>();
++	auto comboWidgets = QVector<QComboBox*>();
++	auto sliderWidgets = QVector<QSlider*>();
++	auto optionButtons = QVector<QPushButton*>();
+ 	for (const auto &row : checks) {
+ 		auto *check = new QCheckBox(row.label, inner);
++		checkWidgets.push_back(check);
+ 		check->setChecked(row.value);
+ 		check->setStyleSheet(
+ 			u"QCheckBox{color:#FFF3D6;spacing:10px;}"
+@@ -2617,20 +2649,27 @@ void ShowOrderedConfig(
+ 		innerLayout->addWidget(check);
+ 		const auto apply = row.apply;
+ 		QObject::connect(check, &QCheckBox::toggled, inner,
+-			[apply](bool v) { if (apply) apply(v); });
++			[apply, refreshPreview](bool v) {
++				if (apply) apply(v);
++				if (*refreshPreview) (*refreshPreview)();
++			});
+ 	}
+ 	for (const auto &row : combos) {
+ 		auto *label = new QLabel(row.label, inner);
+ 		label->setWordWrap(true);
+ 		innerLayout->addWidget(label);
+ 		auto *combo = new QComboBox(inner);
++		comboWidgets.push_back(combo);
+ 		combo->addItems(row.options);
+ 		combo->setCurrentIndex(row.value);
+ 		combo->setMinimumWidth(320);
+ 		innerLayout->addWidget(combo);
+ 		const auto apply = row.apply;
+ 		QObject::connect(combo, &QComboBox::currentIndexChanged, inner,
+-			[apply](int v) { if (apply) apply(v); });
++			[apply, refreshPreview](int v) {
++				if (apply) apply(v);
++				if (*refreshPreview) (*refreshPreview)();
++			});
+ 	}
+ 	for (const auto &row : sliders) {
+ 		auto *label = new QLabel(row.label, inner);
+@@ -2642,6 +2681,7 @@ void ShowOrderedConfig(
+ 		value->setWordWrap(true);
+ 		innerLayout->addWidget(value);
+ 		auto *slider = new QSlider(Qt::Horizontal, inner);
++		sliderWidgets.push_back(slider);
+ 		slider->setRange(row.minimum, row.maximum);
+ 		slider->setValue(row.value);
+ 		slider->setStyleSheet(
+@@ -2656,29 +2696,49 @@ void ShowOrderedConfig(
+ 		const auto apply = row.apply;
+ 		const auto format = row.format;
+ 		QObject::connect(slider, &QSlider::valueChanged, inner,
+-			[apply, format, value](int v) {
++			[apply, format, value, refreshPreview](int v) {
+ 				value->setText(format ? format(v)
+ 					: QString::number(v));
+-				if (apply) apply(v);
++				if (apply) {
++					DeferredApply([apply, v] { apply(v); });
++				}
++				if (*refreshPreview) (*refreshPreview)();
+ 			});
+ 	}
+-	for (const auto &row : options) {
+-		auto *button = new QPushButton(
+-			(row.selected ? u"● "_q : u"○ "_q) + row.label, inner);
+-		button->setMinimumHeight(40);
+-		button->setStyleSheet(row.selected
++	const auto optionStyle = [](bool selected) {
++		return selected
+ 			? u"background:#C1272D;color:#FFF3D6;"
+ 				"border:2px solid #E8B33C;border-radius:10px;"
+ 				"padding:8px 12px;text-align:left;"_q
+ 			: u"background:#2A171B;color:#FFF3D6;"
+ 				"border:1px solid #E8B33C;border-radius:10px;"
+-				"padding:8px 12px;text-align:left;"_q);
++				"padding:8px 12px;text-align:left;"_q;
++	};
++	for (const auto &row : options) {
++		auto *button = new QPushButton(
++			(row.selected ? u"● "_q : u"○ "_q) + row.label, inner);
++		button->setMinimumHeight(40);
++		button->setStyleSheet(optionStyle(row.selected));
++		button->setProperty("starkgramSelected", row.selected);
+ 		innerLayout->addWidget(button);
++		optionButtons.push_back(button);
+ 		const auto apply = row.apply;
+ 		QObject::connect(button, &QPushButton::clicked, &dialog,
+-			[&dialog, apply] {
++			[apply, button, &options, &optionButtons, optionStyle,
++				refreshPreview] {
+ 				if (apply) apply();
+-				dialog.accept();
++				for (auto i = 0; i < optionButtons.size(); ++i) {
++					const auto selected =
++						(optionButtons[i] == button);
++					optionButtons[i]->setProperty(
++						"starkgramSelected", selected);
++					optionButtons[i]->setText(
++						(selected ? u"● "_q : u"○ "_q)
++							+ options[i].label);
++					optionButtons[i]->setStyleSheet(
++						optionStyle(selected));
++				}
++				if (*refreshPreview) (*refreshPreview)();
+ 			});
+ 	}
+ 	innerLayout->addStretch(1);
+@@ -2713,6 +2773,34 @@ void ShowOrderedConfig(
+ 	layout->addWidget(buttons);
+ 	QObject::connect(buttons, &QDialogButtonBox::rejected,
+ 		&dialog, &QDialog::reject);
++	*refreshPreview = [=] {
++		auto lines = QStringList{ previewBase };
++		for (auto i = 0; i < checkWidgets.size(); ++i) {
++			lines << (checkWidgets[i]->isChecked()
++				? u"● "_q : u"○ "_q) + checks[i].label;
++		}
++		for (auto i = 0; i < comboWidgets.size(); ++i) {
++			lines << combos[i].label + u": "_q
++				+ comboWidgets[i]->currentText();
++		}
++		for (auto i = 0; i < sliderWidgets.size(); ++i) {
++			const auto v = sliderWidgets[i]->value();
++			lines << sliders[i].label + u": "_q
++				+ (sliders[i].format
++					? sliders[i].format(v) : QString::number(v));
++		}
++		for (auto i = 0; i < optionButtons.size(); ++i) {
++			if (optionButtons[i]->property(
++					"starkgramSelected").toBool()) {
++				lines << u"● "_q + options[i].label;
++			}
++		}
++		previewLabel->setText(lines.join(u'\n'));
++	};
++	(*refreshPreview)();
++	QObject::connect(&dialog, &QDialog::finished, [] {
++		StarkgramSettings::flushSave();
++	});
+ 	dialog.exec();
+ }
+ 
+@@ -2727,7 +2815,7 @@ void ShowOrderedConfig(
+ void ShowReactionsConfig(QWidget *parent) {
+ 	auto &s = StarkgramSettings::getInstance();
+ 	ShowOrderedConfig(parent, Tr(u"reactions_title"_q),
+-		Tr(u"reactions_title"_q) + u" · ❤️ 🔥 👍"_q,
++		Tr(u"reactions_title"_q),
+ 		{
+ 			CheckRow(u"reactions_channels"_q, !s.showChannelReactions(), false,
+ 				[](bool v) { StarkgramSettings::getInstance().setShowChannelReactions(!v); }),
+@@ -2783,7 +2871,7 @@ void ShowContextMenuElementsConfig(QWidget *parent, bool filtersEnabled) {
+ void ShowMessageFieldConfig(QWidget *parent) {
+ 	auto &s = StarkgramSettings::getInstance();
+ 	ShowOrderedConfig(parent, Tr(u"message_field_title"_q),
+-		u"📎  /  ⏱  😀  🎤  🎁"_q,
++		Tr(u"message_field_title"_q),
+ 		{
+ 			CheckRow(u"mf_attach"_q, s.showAttachButtonInMessageField(), true,
+ 				[](bool v) { StarkgramSettings::getInstance().setShowAttachButtonInMessageField(v); }),
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+index 76d6059f3..9b63d5558 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.cpp
+@@ -26,6 +26,7 @@
+ #include <QtCore/QFile>
+ #include <QtCore/QSaveFile>
+ #include <QtWidgets/QApplication>
++#include <QtCore/QTimer>
+ 
+ using json = nlohmann::json;
+ 
+@@ -474,7 +475,61 @@ void StarkgramSettings::load() {
+ 	}
+ }
+ 
++namespace {
++
++bool SaveDeferred = false;
++bool SavePending = false;
++QTimer *SaveTimer = nullptr;
++
++void ScheduleDeferredSave() {
++	if (!qApp) {
++		StarkgramSettings::flushSave();
++		return;
++	}
++	if (!SaveTimer) {
++		SaveTimer = new QTimer(qApp);
++		SaveTimer->setSingleShot(true);
++		QObject::connect(SaveTimer, &QTimer::timeout, [] {
++			StarkgramSettings::flushSave();
++		});
++		QObject::connect(
++			qApp, &QCoreApplication::aboutToQuit, [] {
++				StarkgramSettings::flushSave();
++			});
++	}
++	SaveTimer->start(300);
++}
++
++} // namespace
++
++void StarkgramSettings::beginDeferredSave() {
++	SaveDeferred = true;
++}
++
++void StarkgramSettings::endDeferredSave() {
++	SaveDeferred = false;
++	if (SavePending) {
++		ScheduleDeferredSave();
++	}
++}
++
++void StarkgramSettings::flushSave() {
++	if (SaveTimer) {
++		SaveTimer->stop();
++	}
++	if (!SavePending) {
++		return;
++	}
++	SavePending = false;
++	save();
++}
++
+ void StarkgramSettings::save() {
++	if (SaveDeferred) {
++		SavePending = true;
++		return;
++	}
++	SavePending = false;
+ 	const auto data = json(getInstance()).dump(
+ 		4,
+ 		' ',
+@@ -945,6 +1000,9 @@ void StarkgramSettings::setBadgeVariant(int val) {
+ 	if (_badgeVariant.current() == val) return;
+ 	_badgeVariant = val;
+ 	save();
++	// Unread badges are painted in the chat list: repaint now so
++	// the variant change is visible without reopening anything.
++	RepaintApp();
+ }
+ 
+ void StarkgramSettings::setAnimatedProfilePhotos(bool val) {
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_settings.h b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+index babe3bc30..5c4c56951 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram_settings.h
++++ b/Telegram/SourceFiles/starkgram/starkgram_settings.h
+@@ -259,6 +259,11 @@ public:
+ 
+ 	static void load();
+ 	static void save();
++	// Slider drags: setters apply live, the file write is debounced
++	// (~300ms after the last change) and flushed on dialog/app close.
++	static void beginDeferredSave();
++	static void endDeferredSave();
++	static void flushSave();
+ 	static void reset();
+ 
+ 	[[nodiscard]] static GhostModeAccountSettings &ghost(not_null<Main::Session*> session);
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+index 3e2612b79..c2554ab13 100644
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+@@ -144,7 +144,9 @@ void ShowAvatarCornersPage(
+ 	layout->addWidget(slider);
+ 	QObject::connect(slider, &QSlider::valueChanged, &dialog,
+ 		[preview, value](int v) {
++			StarkgramSettings::beginDeferredSave();
+ 			StarkgramSettings::getInstance().setAvatarCorners(v);
++			StarkgramSettings::endDeferredSave();
+ 			value->setText(QString::number(v));
+ 			preview->update();
+ 		});

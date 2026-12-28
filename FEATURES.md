@@ -101,13 +101,13 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       ritaglio inizio con durata max esattamente 3s, anteprima,
       salvataggio in album scelto; encoding in-app FFmpeg
       VP9 512x512 disco red/gold + Opus, marker
-      STARKGRAM_AUDIO=1; picker 🎧 in chat (toggle sticker
+      STARKGRAM_AUDIO=1; picker ♪ in chat (toggle sticker
       audio) con invio tramite anteprima invia-file normale,
       doppio click o Invia; toggle Starkgram rossi red/gold
       (mai verde tema); label dialoghi mai troncate (griglia
       2 colonne, larghezza minima testo intero, lista wrap).
-      Limiti: anteprima si apre nel player di sistema; invio
-      come documento .webm starkgram-audio-sticker.webm.
+      Limiti: invio come documento .webm starkgram-audio-sticker.webm
+      (anteprima interna dalla patch 0017).
       Non compilata/provata su Windows/Linux.
 - [~] Patch 0011: audit impostazioni — funzioni complesse e righe
       valore cycle-on-tap sostituite da pagine dedicate ordinate
@@ -139,6 +139,50 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       comunque letto lato server (salvo Ghost Mode); cancellazione
       server/auto-delete chat può comunque rimuovere il messaggio.
       Non compilata/provata su Windows/Linux.
+- [~] Patch 0015: foto/video timer/1-visual — azione esplicita
+      «Distruggi e segna come vista» in viewer e menu contestuale
+      (segna vista al mittente bypassando Ghost solo per quell'item,
+      tombstone + purge cache/cronologia salvata, segnaposto
+      distrutta in bolla anche dopo riavvio e con salvataggio
+      eliminati attivo; riapertura segnaposto mai overlay nero).
+      Niente emoji Burn.
+- [~] Patch 0016: barra formattazione + bottone sticker audio ♪
+      in un unico contenitore con scroll orizzontale dentro la
+      scheda chat (finestre strette scorrono, non sbordano);
+      colori = area compose del tema (historyComposeAreaBg/Fg,
+      aggiornati a cambio tema), oro solo bordo; posizionamento
+      a eventi resize/move/show/focus/palette, via polling 250ms.
+      Spoiler toolbar simbolo ◐, niente emoji.
+- [~] Patch 0017: sticker audio in chat — click su documento
+      starkgram-audio-sticker.webm (solo match filename + marker
+      su file/byte già scaricati, nessun probe sugli altri webm)
+      riproduce l'audio col player interno; anteprima album e
+      creazione col player interno, mai player di sistema; invio
+      resta documento .webm (attributo sticker rischioso, non
+      falsificato). Dialog album responsivo: niente minimumWidth
+      640, 1 colonna sotto 560px, scroll area di sicurezza,
+      bottoni tutti raggiungibili; righe album ▸/♪.
+- [~] Patch 0018: pagine ShowOrderedConfig con anteprima live
+      (check/combo/slider/opzioni, opzioni non chiudono più il
+      dialog); variante badge ridipinge subito la lista chat;
+      save() degli slider debounced ~300ms con flush a chiusura
+      dialog/app (le altre scritture restano immediate, tombstone
+      inclusa); impostazioni applicate live e persistite.
+- [~] Patch 0019: consumo — avatar animati solo visibili con
+      tetto 32 reader per lista (PowerSaving già rispettato),
+      brush/penna vetro in cache ricostruiti solo a cambio
+      impostazioni vetro.
+- [~] Patch 0020: profilo — riga Starkgram dopo ID (badge solo
+      con segnale recente verificato ≤15min o marker bio, mai
+      falso positivo da segnale vecchio; bio reale letta, marker
+      riconosciuto ma non mostrato in bio) e riga Serie locale
+      collegata al peer id (click apre Streaks e crea il legame;
+      voci nome esistenti non migrate); stessa riga badge per
+      gruppi/canali/bot. Restyle cover/azioni/tab profilo NON
+      fatto: troppo invasivo senza compilazione, dichiarato.
+      Emoji UI 🎧/📁/👁/🔥 rimosse (♪/▸/◐/testo); marker bio e
+      sticker riconosciuti ma non mostrati; preset marchio
+      eliminati scelti dall'utente invariati.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa
