@@ -19,7 +19,7 @@
 </p>
 
 > ⚠️ **Honest status:** Starkgram Desktop is work in progress. The features
-> below are implemented in code (patches `0001`–`0007` on a pinned GPL
+> below are implemented in code (patches `0001`–`0008` on a pinned GPL
 > base), but **no build has been tested on real Windows/Linux yet**.
 > Published ≠ compiled ≠ tested. First public builds will land in
 > [Releases](https://github.com/Nikushh/Starkgram-Desktop/releases).

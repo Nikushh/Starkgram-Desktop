@@ -65,6 +65,22 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       audit Ghost: fix online ripetuto, gate delivery report ed emoji
       Seen, offline per tutti gli account, diagnostica lock/azioni
       esplicite. Non compilata/provata su Windows/Linux.
+- [~] Patch 0008: personalizzazione equivalente desktop (UI originale
+      red/gold, nessun asset copiato): Chat in ordine salva/configura
+      eliminati, salva/configura modifiche, traduttore/servizio/lingua,
+      leggi tutto (ovunque/solo locale), Invio per inviare, secondi,
+      personalizza menu, streaks, autodistruzione miei messaggi
+      (15s-1g, solo ad app aperta); dialoghi configurazione con
+      anteprima, icone preset+emoji custom, opacità, tinta+bordo
+      toggle/colore hex/spessore, esclusioni private/canali/bot
+      (segrete mai salvate: su Desktop non esistono), sbiadimento
+      testo precedente; menu Starkgram/Telegram/profilo con toggle
+      collegati ai menu reali + reset; Aspetto: font preset+import
+      .ttf/.otf (riavvio), bolle Standard/Liquid/Trasparente/
+      Smerigliato con trasparenza/colore, sfondo nelle chat
+      scegli/aggiungi, badge non letti varianti con testo Starkgram
+      red/gold (niente notch). Fix refusi opacità patch 0007.
+      Non compilata/provata su Windows/Linux.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
       download asset Windows/Linux senza installazione silenziosa
