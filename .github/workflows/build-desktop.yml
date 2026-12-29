@@ -2,8 +2,10 @@ name: Starkgram Desktop
 # Checkpoint design (run #8 lesson: one 6h job doing libraries+app loses
 # everything on timeout/failure):
 #  Per-platform job graph (prepare-linux -> build-linux and
-#  prepare-windows -> build-windows run independently; release needs
-#  both builds). A matrix job's needs would wait for BOTH prepare legs,
+#  prepare-windows -> build-windows run independently; release runs
+#  when AT LEAST ONE platform build succeeded, publishing that
+#  platform's assets alone if the other failed, both together in one
+#  dedicated Release when both succeed). A matrix job's needs would wait for BOTH prepare legs,
 #  so each platform is its own job with a single-entry matrix and the
 #  exact same steps: Linux app compile starts as soon as Linux prepare
 #  finishes, without waiting for Windows libraries, and vice versa.
@@ -23,7 +25,10 @@ name: Starkgram Desktop
 #    Libs keys hash only upstream.json and restore-keys match the
 #    starkgram3-libs-<platform>- prefix, so workflow/script edits and
 #    slice-length changes never invalidate a saved checkpoint.
-#    Old starkgram3 checkpoints are pruned to the newest 1 per group and
+#    Cache separation: Linux uses ZERO Actions cache (libraries image
+#    layers and app out/ checkpoint both in GHCR), so the shared 10GB
+#    Actions quota is Windows-only and neither platform evicts the
+#    other. Old starkgram3 checkpoints are pruned to the newest 1 per group and
 #    legacy archives are deleted after the first successful new save, so
 #    the repo stays under the 10GB cache quota instead of evicting the
 #    newest checkpoint. sccache/ccache intentionally not used: compilers
@@ -217,18 +222,13 @@ jobs:
             starkgram3-libs-${{ matrix.platform }}-
             starkgram2-${{ matrix.platform }}-
             starkgram-${{ matrix.platform }}-
-      - name: Restore libraries checkpoint (Linux)
+      - name: Restore app out/ checkpoint (Linux, GHCR)
         if: matrix.platform == 'linux'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
-          restore-keys: |
-            starkgram3-libs-${{ matrix.platform }}-
-            starkgram2-${{ matrix.platform }}-
-            starkgram-${{ matrix.platform }}-
+        continue-on-error: true
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh restore
       - name: Submodules (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -257,10 +257,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Windows libraries slice 2 (90m, resume)
         if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true'
         id: prep2
@@ -275,10 +275,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Windows libraries slice 3 (90m, resume)
         if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true'
         id: prep3
@@ -293,30 +293,21 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep3
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Linux libraries image slice 1 (150m, per-stage checkpoints)
         if: matrix.platform == 'linux'
         id: linuxprep1
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Linux libraries image slice 2 (150m, resume)
         if: matrix.platform == 'linux' && steps.linuxprep1.outputs.complete != 'true'
         id: linuxprep2
@@ -329,30 +320,21 @@ jobs:
         run: |
           echo "Linux libraries image not finished in 2 slices; finished library stages are checkpointed in GHCR registry cache, re-run to resume."
           exit 1
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify libraries prepared (Windows)
         if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true' && steps.prep3.outputs.complete != 'true'
         shell: pwsh
         run: |
           throw "Windows libraries not finished in 3 slices; checkpoint saved, re-run the workflow to resume prepare from cache."
       - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }} drop-legacy
+        run: bash ci/prune-checkpoints.sh windows drop-legacy
   prepare-windows:
     name: prepare-windows
     if: inputs.mode == 'build'
@@ -509,18 +491,13 @@ jobs:
             starkgram3-libs-${{ matrix.platform }}-
             starkgram2-${{ matrix.platform }}-
             starkgram-${{ matrix.platform }}-
-      - name: Restore libraries checkpoint (Linux)
+      - name: Restore app out/ checkpoint (Linux, GHCR)
         if: matrix.platform == 'linux'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
-          restore-keys: |
-            starkgram3-libs-${{ matrix.platform }}-
-            starkgram2-${{ matrix.platform }}-
-            starkgram-${{ matrix.platform }}-
+        continue-on-error: true
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh restore
       - name: Submodules (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -549,10 +526,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Windows libraries slice 2 (90m, resume)
         if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true'
         id: prep2
@@ -567,10 +544,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Windows libraries slice 3 (90m, resume)
         if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true'
         id: prep3
@@ -585,30 +562,21 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep3
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Linux libraries image slice 1 (150m, per-stage checkpoints)
         if: matrix.platform == 'linux'
         id: linuxprep1
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Linux libraries image slice 2 (150m, resume)
         if: matrix.platform == 'linux' && steps.linuxprep1.outputs.complete != 'true'
         id: linuxprep2
@@ -621,30 +589,21 @@ jobs:
         run: |
           echo "Linux libraries image not finished in 2 slices; finished library stages are checkpointed in GHCR registry cache, re-run to resume."
           exit 1
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify libraries prepared (Windows)
         if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true' && steps.prep3.outputs.complete != 'true'
         shell: pwsh
         run: |
           throw "Windows libraries not finished in 3 slices; checkpoint saved, re-run the workflow to resume prepare from cache."
       - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }} drop-legacy
+        run: bash ci/prune-checkpoints.sh windows drop-legacy
   build-linux:
     name: build-linux
     # always(): if one platform's prepare leg failed after checkpointing,
@@ -805,19 +764,8 @@ jobs:
             starkgram3-libs-${{ matrix.platform }}-
             starkgram2-${{ matrix.platform }}-
             starkgram-${{ matrix.platform }}-
-      - name: Restore libraries checkpoint (Linux)
-        if: matrix.platform == 'linux'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
-          restore-keys: |
-            starkgram3-libs-${{ matrix.platform }}-
-            starkgram2-${{ matrix.platform }}-
-            starkgram-${{ matrix.platform }}-
-      - name: Restore app out/ checkpoint
+      - name: Restore app out/ checkpoint (Windows)
+        if: matrix.platform == 'windows'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
@@ -826,6 +774,13 @@ jobs:
             starkgram3-out-${{ matrix.platform }}-
             starkgram2-${{ matrix.platform }}-
             starkgram-${{ matrix.platform }}-
+      - name: Restore app out/ checkpoint (Linux, GHCR)
+        if: matrix.platform == 'linux'
+        continue-on-error: true
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh restore
       - name: Submodules (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -855,10 +810,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Inline prepare Windows libraries slice 2 (fallback, 90m, resume)
         if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep1.outputs.complete != 'true'
         id: inlineprep2
@@ -873,10 +828,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify inline prepare finished (Windows)
         if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep1.outputs.complete != 'true' && steps.inlineprep2.outputs.complete != 'true'
         shell: pwsh
@@ -919,10 +874,10 @@ jobs:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Windows app slice 2 (90m, resume)
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true'
         id: winbuild2
@@ -948,10 +903,10 @@ jobs:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Windows app slice 3 (90m, resume)
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true' && steps.winbuild2.outputs.complete != 'true'
         id: winbuild3
@@ -977,10 +932,10 @@ jobs:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice3
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify Windows app built
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true' && steps.winbuild2.outputs.complete != 'true' && steps.winbuild3.outputs.complete != 'true'
         shell: pwsh
@@ -992,20 +947,11 @@ jobs:
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-image1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Linux libraries image slice 2 (150m, resume)
         if: matrix.platform == 'linux' && steps.linuximage1.outputs.complete != 'true'
         id: linuximage2
@@ -1018,20 +964,11 @@ jobs:
         run: |
           echo "Linux libraries image not finished in 2 slices; finished library stages are checkpointed in GHCR registry cache, re-run to resume."
           exit 1
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-image2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Linux app slice 1 (90m)
         if: matrix.platform == 'linux'
         id: linuxbuild1
@@ -1043,18 +980,18 @@ jobs:
           bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
-      - name: Checkpoint app out/ cache (linuxslice1)
+      - name: Checkpoint app out/ to GHCR (linuxslice1)
         if: always() && matrix.platform == 'linux'
         continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/starkgram-desktop-src/out
-          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice1
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Linux app slice 2 (90m, resume)
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true'
         id: linuxbuild2
@@ -1065,18 +1002,18 @@ jobs:
           bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
-      - name: Checkpoint app out/ cache (linuxslice2)
+      - name: Checkpoint app out/ to GHCR (linuxslice2)
         if: always() && matrix.platform == 'linux'
         continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/starkgram-desktop-src/out
-          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice2
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Linux app slice 3 (90m, resume)
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true' && steps.linuxbuild2.outputs.complete != 'true'
         id: linuxbuild3
@@ -1087,18 +1024,18 @@ jobs:
           bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
-      - name: Checkpoint app out/ cache (linuxslice3)
+      - name: Checkpoint app out/ to GHCR (linuxslice3)
         if: always() && matrix.platform == 'linux'
         continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/starkgram-desktop-src/out
-          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice3
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify Linux app built
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true' && steps.linuxbuild2.outputs.complete != 'true' && steps.linuxbuild3.outputs.complete != 'true'
         shell: bash
@@ -1106,10 +1043,10 @@ jobs:
           echo "Linux app not finished in 3 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
           exit 1
       - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }} drop-legacy
+        run: bash ci/prune-checkpoints.sh windows drop-legacy
       - name: Package release asset
         shell: bash
         run: |
@@ -1294,19 +1231,8 @@ jobs:
             starkgram3-libs-${{ matrix.platform }}-
             starkgram2-${{ matrix.platform }}-
             starkgram-${{ matrix.platform }}-
-      - name: Restore libraries checkpoint (Linux)
-        if: matrix.platform == 'linux'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-${{ matrix.platform }}-${{ hashFiles('upstream.json') }}-
-          restore-keys: |
-            starkgram3-libs-${{ matrix.platform }}-
-            starkgram2-${{ matrix.platform }}-
-            starkgram-${{ matrix.platform }}-
-      - name: Restore app out/ checkpoint
+      - name: Restore app out/ checkpoint (Windows)
+        if: matrix.platform == 'windows'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
@@ -1315,6 +1241,13 @@ jobs:
             starkgram3-out-${{ matrix.platform }}-
             starkgram2-${{ matrix.platform }}-
             starkgram-${{ matrix.platform }}-
+      - name: Restore app out/ checkpoint (Linux, GHCR)
+        if: matrix.platform == 'linux'
+        continue-on-error: true
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh restore
       - name: Submodules (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -1344,10 +1277,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Inline prepare Windows libraries slice 2 (fallback, 90m, resume)
         if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep1.outputs.complete != 'true'
         id: inlineprep2
@@ -1362,10 +1295,10 @@ jobs:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify inline prepare finished (Windows)
         if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep1.outputs.complete != 'true' && steps.inlineprep2.outputs.complete != 'true'
         shell: pwsh
@@ -1408,10 +1341,10 @@ jobs:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Windows app slice 2 (90m, resume)
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true'
         id: winbuild2
@@ -1437,10 +1370,10 @@ jobs:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Windows app slice 3 (90m, resume)
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true' && steps.winbuild2.outputs.complete != 'true'
         id: winbuild3
@@ -1466,10 +1399,10 @@ jobs:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice3
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify Windows app built
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true' && steps.winbuild2.outputs.complete != 'true' && steps.winbuild3.outputs.complete != 'true'
         shell: pwsh
@@ -1481,20 +1414,11 @@ jobs:
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-image1
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Prepare Linux libraries image slice 2 (150m, resume)
         if: matrix.platform == 'linux' && steps.linuximage1.outputs.complete != 'true'
         id: linuximage2
@@ -1507,20 +1431,11 @@ jobs:
         run: |
           echo "Linux libraries image not finished in 2 slices; finished library stages are checkpointed in GHCR registry cache, re-run to resume."
           exit 1
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
-        if: always() && matrix.platform == 'linux'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-image2
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Linux app slice 1 (90m)
         if: matrix.platform == 'linux'
         id: linuxbuild1
@@ -1532,18 +1447,18 @@ jobs:
           bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
-      - name: Checkpoint app out/ cache (linuxslice1)
+      - name: Checkpoint app out/ to GHCR (linuxslice1)
         if: always() && matrix.platform == 'linux'
         continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/starkgram-desktop-src/out
-          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice1
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Linux app slice 2 (90m, resume)
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true'
         id: linuxbuild2
@@ -1554,18 +1469,18 @@ jobs:
           bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
-      - name: Checkpoint app out/ cache (linuxslice2)
+      - name: Checkpoint app out/ to GHCR (linuxslice2)
         if: always() && matrix.platform == 'linux'
         continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/starkgram-desktop-src/out
-          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice2
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Build Linux app slice 3 (90m, resume)
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true' && steps.linuxbuild2.outputs.complete != 'true'
         id: linuxbuild3
@@ -1576,18 +1491,18 @@ jobs:
           bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
-      - name: Checkpoint app out/ cache (linuxslice3)
+      - name: Checkpoint app out/ to GHCR (linuxslice3)
         if: always() && matrix.platform == 'linux'
         continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/starkgram-desktop-src/out
-          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice3
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
       - name: Prune old checkpoints (keep newest 1 per group)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+        run: bash ci/prune-checkpoints.sh windows
       - name: Verify Linux app built
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true' && steps.linuxbuild2.outputs.complete != 'true' && steps.linuxbuild3.outputs.complete != 'true'
         shell: bash
@@ -1595,10 +1510,10 @@ jobs:
           echo "Linux app not finished in 3 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
           exit 1
       - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
-        if: always()
+        if: always() && matrix.platform == 'windows'
         continue-on-error: true
         shell: bash
-        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }} drop-legacy
+        run: bash ci/prune-checkpoints.sh windows drop-legacy
       - name: Package release asset
         shell: bash
         run: |
@@ -1624,7 +1539,10 @@ jobs:
           retention-days: 3
 
   release:
-    if: inputs.mode == 'build'
+    # Publish whichever platform succeeded: one platform failing must
+    # not block the other's Release. Both succeeding still yields ONE
+    # dedicated Release with both platforms' assets.
+    if: always() && !cancelled() && inputs.mode == 'build' && (needs.build-linux.result == 'success' || needs.build-windows.result == 'success')
     needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
     permissions:
@@ -1664,16 +1582,31 @@ jobs:
             EFFECTIVE_BUILD_NUMBER=$((EFFECTIVE_BUILD_NUMBER + 1))
           done
           echo "Requested build_number=$BUILD_NUMBER, highest existing Release build=$MAX_EXISTING, publishing dedicated Release build=$EFFECTIVE_BUILD_NUMBER"
+          # Only platforms whose build succeeded uploaded an artifact;
+          # publish exactly those (one or both), never require both.
+          PLATFORMS=""
+          for platform in windows linux; do
+            if [ "$platform" = windows ]; then raw_suffix="windows.exe"; else raw_suffix="linux"; fi
+            if [ -f "build-output/starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-${platform}.zip" ] && [ -f "build-output/starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-${raw_suffix}" ]; then
+              PLATFORMS="$PLATFORMS $platform"
+            else
+              echo "No complete $platform artifact; publishing without it"
+              rm -f "build-output/SHA256SUMS-${platform}.txt"
+            fi
+          done
+          if [ -z "$PLATFORMS" ]; then echo "::error::no complete platform artifact to publish" >&2; exit 1; fi
           if [ "$EFFECTIVE_BUILD_NUMBER" != "$BUILD_NUMBER" ]; then
             for f in build-output/starkgram-desktop-build-"${BUILD_NUMBER}"-by-nikush-*; do
               [ -e "$f" ] || continue
               mv "$f" "${f/starkgram-desktop-build-${BUILD_NUMBER}-by-nikush-/starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-}"
             done
-            # Checksum files name the assets: regenerate for new names.
-            rm -f build-output/SHA256SUMS-windows.txt build-output/SHA256SUMS-linux.txt
-            (cd build-output && sha256sum "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-windows.zip" "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-windows.exe" > SHA256SUMS-windows.txt)
-            (cd build-output && sha256sum "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-linux.zip" "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-linux" > SHA256SUMS-linux.txt)
+            # Checksum files name the assets: regenerate for new names,
+            # only for platforms actually present.
+            for platform in $PLATFORMS; do
+              if [ "$platform" = windows ]; then raw_suffix="windows.exe"; else raw_suffix="linux"; fi
+              (cd build-output && sha256sum "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-${platform}.zip" "starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush-${raw_suffix}" > "SHA256SUMS-${platform}.txt")
+            done
           fi
           ls -lh build-output
           tag="starkgram-desktop-build-${EFFECTIVE_BUILD_NUMBER}-by-nikush"
-          gh release create "$tag" build-output/* --repo "$GITHUB_REPOSITORY" --title "$tag" --notes "Starkgram Desktop Windows + Linux build ${EFFECTIVE_BUILD_NUMBER} by Nikush. Untested until verified on real Windows/Linux."
+          gh release create "$tag" build-output/* --repo "$GITHUB_REPOSITORY" --title "$tag" --notes "Starkgram Desktop build ${EFFECTIVE_BUILD_NUMBER} by Nikush (${PLATFORMS# }). Untested until verified on a real device."
