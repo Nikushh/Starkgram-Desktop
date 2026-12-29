@@ -10,7 +10,7 @@ name: Starkgram Desktop
 #    workflow resumes from the checkpoint instead of zero.
 #  Cache keys are starkgram3-{libs,out}-<platform>-... with restore-keys
 #    falling back to legacy starkgram2-/starkgram- archives (run #8 saves).
-#    Old starkgram3 checkpoints are pruned to the newest 2 per group and
+#    Old starkgram3 checkpoints are pruned to the newest 1 per group and
 #    legacy archives are deleted after the first successful new save, so
 #    the repo stays under the 10GB cache quota instead of evicting the
 #    newest checkpoint. sccache/ccache intentionally not used: compilers
@@ -275,7 +275,7 @@ jobs:
         shell: pwsh
         run: |
           throw "Windows libraries not finished in 2 slices; checkpoint saved, re-run the workflow to resume prepare from cache."
-      - name: Prune old checkpoints (keep newest 2 per group, drop legacy)
+      - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
         if: always()
         continue-on-error: true
         shell: bash
@@ -284,11 +284,13 @@ jobs:
         run: |
           # 10GB repo cache quota: without pruning, every checkpoint save
           # evicts something else (possibly the other platform). Keep the
-          # newest 2 starkgram3 checkpoints per group; legacy starkgram2-/
+          # newest 1 starkgram3 checkpoint per group (Windows libs alone
+          # are ~2.6GB, so keeping 2 per group busts the shared 10GB quota
+          # once out/ checkpoints land); legacy starkgram2-/
           # starkgram- archives are deleted only here, after a new-format
           # checkpoint has been saved in this job.
           for group in "starkgram3-libs-$PLATFORM-" "starkgram3-out-$PLATFORM-"; do
-            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[2:][] | .id" 2>/dev/null | while read -r id; do
+            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[1:][] | .id" 2>/dev/null | while read -r id; do
               [ -n "$id" ] && gh cache delete "$id" || true
             done
           done
@@ -621,7 +623,7 @@ jobs:
         run: |
           echo "Linux app not finished in 2 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
           exit 1
-      - name: Prune old checkpoints (keep newest 2 per group, drop legacy)
+      - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
         if: always()
         continue-on-error: true
         shell: bash
@@ -630,11 +632,13 @@ jobs:
         run: |
           # 10GB repo cache quota: without pruning, every checkpoint save
           # evicts something else (possibly the other platform). Keep the
-          # newest 2 starkgram3 checkpoints per group; legacy starkgram2-/
+          # newest 1 starkgram3 checkpoint per group (Windows libs alone
+          # are ~2.6GB, so keeping 2 per group busts the shared 10GB quota
+          # once out/ checkpoints land); legacy starkgram2-/
           # starkgram- archives are deleted only here, after a new-format
           # checkpoint has been saved in this job.
           for group in "starkgram3-libs-$PLATFORM-" "starkgram3-out-$PLATFORM-"; do
-            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[2:][] | .id" 2>/dev/null | while read -r id; do
+            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[1:][] | .id" 2>/dev/null | while read -r id; do
               [ -n "$id" ] && gh cache delete "$id" || true
             done
           done
