@@ -1,0 +1,97 @@
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -1477,7 +1477,7 @@
+ 		&dialog, &QDialog::reject);
+ 	QObject::connect(buttons, &QDialogButtonBox::accepted,
+ 		&dialog, &QDialog::accept);
+-	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++	if (auto *close = buttons->button(QDialogButtonBox::Close)) {
+ 		close->setText(Tr(u"close"_q));
+ 		close->setMinimumWidth(
+ 			close->fontMetrics().horizontalAdvance(close->text()) + 32);
+@@ -2305,18 +2305,6 @@
+ 		dialog.accept();
+ 	});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+-	auto *reset = new QPushButton(Tr(u"reset_defaults"_q), &dialog);
+-	reset->setMinimumWidth(reset->fontMetrics().horizontalAdvance(
+-		reset->text()) + 32);
+-	layout->addWidget(reset);
+-	QObject::connect(reset, &QPushButton::clicked, &dialog, [&dialog] {
+-		auto &st = StarkgramSettings::getInstance();
+-		st.setGlassStyle(0);
+-		st.setGlassTransparency(35);
+-		st.setGlassColorAmount(35);
+-		st.setChatBackgroundEnabled(false);
+-		dialog.accept();
+-	});
+ 	layout->addWidget(buttons);
+ 	QObject::connect(buttons, &QDialogButtonBox::rejected,
+ 		&dialog, &QDialog::reject);
+@@ -2510,7 +2498,7 @@
+ 			dialog.accept();
+ 		});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+-	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++	if (auto *close = buttons->button(QDialogButtonBox::Close)) {
+ 		close->setText(Tr(u"close"_q));
+ 		close->setMinimumWidth(
+ 			close->fontMetrics().horizontalAdvance(close->text()) + 32);
+@@ -2784,7 +2772,7 @@
+ 		dialog.accept();
+ 	});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+-	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++	if (auto *close = buttons->button(QDialogButtonBox::Close)) {
+ 		close->setText(Tr(u"close"_q));
+ 		close->setMinimumWidth(
+ 			close->fontMetrics().horizontalAdvance(close->text()) + 32);
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+@@ -98,7 +98,7 @@
+ 		dialog.accept();
+ 	});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+-	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++	if (auto *close = buttons->button(QDialogButtonBox::Close)) {
+ 		close->setText(Starkgram::Tr(u"close"_q));
+ 		close->setMinimumWidth(
+ 			close->fontMetrics().horizontalAdvance(close->text()) + 32);
+@@ -174,7 +174,7 @@
+ 		dialog.accept();
+ 	});
+ 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+-	if (const auto *close = buttons->button(QDialogButtonBox::Close)) {
++	if (auto *close = buttons->button(QDialogButtonBox::Close)) {
+ 		close->setText(Starkgram::Tr(u"close"_q));
+ 		close->setMinimumWidth(
+ 			close->fontMetrics().horizontalAdvance(close->text()) + 32);
+--- a/Telegram/SourceFiles/starkgram/starkgram_url_handlers.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram_url_handlers.cpp
+@@ -18,7 +18,7 @@
+ #include "ui/boxes/confirm_box.h"
+ #include "ui/boxes/donate_info_box.h"
+ #include "window/window_controller.h"
+-#include "lang_auto.h"
++#include "lang/lang_keys.h"
+ #include "mainwindow.h"
+ 
+ #include <QtGui/QDesktopServices>
+@@ -79,7 +79,7 @@
+ 
+ 			Core::App().hideMediaView();
+ 			controller->show(
+-				Ui::MakeInformBox(tr::starkgram_UserNotFoundMessage()));
++				Ui::MakeInformBox(tr::starkgram_UserNotFoundMessage(tr::now)));
+ 		}));
+ 
+ 	return true;
+@@ -110,7 +110,7 @@
+ 
+ 			Core::App().hideMediaView();
+ 			controller->show(
+-				Ui::MakeInformBox(tr::starkgram_UserNotFoundMessage()));
++				Ui::MakeInformBox(tr::starkgram_UserNotFoundMessage(tr::now)));
+ 		}));
+ 
+ 	return true;
