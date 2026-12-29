@@ -12,10 +12,16 @@ param(
 # made by prepare.py, which then cannot load Get-FileHash / Expand-Archive.
 # Unset it so 5.1 rebuilds its own default.
 Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
+# prepare.py stage lines must reach the log live, not sit in a pipe buffer.
+$env:PYTHONUNBUFFERED = '1'
 $proc = Start-Process cmd.exe -ArgumentList '/c', $Command `
   -WorkingDirectory $WorkingDirectory -NoNewWindow -PassThru
 if ($proc.WaitForExit($Minutes * 60 * 1000)) {
-  "complete=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+  # complete=true only on real success: a code error must not look like a
+  # finished slice to the chained resume job (it would skip the retry and
+  # build on incomplete libraries).
+  $state = if ($proc.ExitCode -eq 0) { 'true' } else { 'error' }
+  "complete=$state" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
   Write-Host "Slice finished on its own, exit code $($proc.ExitCode)"
   exit $proc.ExitCode
 }

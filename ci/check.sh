@@ -8,11 +8,26 @@ python3 -m json.tool "$ROOT/upstream.json" >/dev/null
 bash -n "$ROOT/scripts/fetch-upstream.sh"
 bash -n "$ROOT/ci/prune-checkpoints.sh"
 WF="$ROOT/ci/build-desktop-workflow.yml"
-for job in cache-probe-windows prepare-windows build-windows release; do grep -q "^  $job:" "$WF" || { echo "missing job $job"; exit 1; }; done
+for job in cache-probe-windows prepare-windows prepare-windows-2 build-windows build-windows-2 release; do grep -q "^  $job:" "$WF" || { echo "missing job $job"; exit 1; }; done
 if grep -qiE '^  (cache-probe-linux|prepare-linux|build-linux):|ubuntu-latest.*platform: linux|ghcr|prune-legacy|linux-out-checkpoint|adopt-legacy' "$WF"; then echo "Linux/GHCR step remains in Windows workflow"; exit 1; fi
 grep -q '^    needs: cache-probe-windows$' "$WF"
 grep -q '^    needs: prepare-windows$' "$WF"
-grep -q '^    needs: \[build-windows\]$' "$WF"
+grep -q '^    needs: \[prepare-windows, prepare-windows-2\]$' "$WF"
+grep -q '^    needs: build-windows$' "$WF"
+grep -q '^    needs: \[build-windows, build-windows-2\]$' "$WF"
+# A stage killed mid-build is Stale on resume; without silent prepare.py
+# prompts via msvcrt.getch() and hangs the whole slice in CI.
+test "$(grep -c 'win.bat silent' "$WF")" -eq 2
+if grep -q 'win.bat' "$WF" && grep 'win.bat' "$WF" | grep -vq 'win.bat silent'; then echo "prepare called without silent"; exit 1; fi
+# ThirdParty stages (msys64/python/rust/...) must checkpoint too, or every
+# job redoes them before reaching the first Libraries stage.
+grep -q 'starkgram3-thirdparty-windows-' "$WF"
+grep -q 'runner.temp }}/ThirdParty' "$WF"
+# Long slices: a single stage (Qt debug-and-release, ffmpeg) can exceed
+# 90m and prepare.py restarts a killed stage from zero, so 90m slices can
+# never finish it. Two chained 300m jobs per phase instead.
+test "$(grep -c -- '-Minutes 300' "$WF")" -eq 4
+if grep -q -- '-Minutes 90' "$WF"; then echo "90m slice remains"; exit 1; fi
 grep -q 'lookup-only: true' "$WF"
 grep -q 'allow_cold_cache' "$WF"
 grep -q 'starkgram3-libs-windows-' "$WF"
