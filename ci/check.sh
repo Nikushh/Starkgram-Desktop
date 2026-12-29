@@ -8,6 +8,8 @@ fi
 python3 -m json.tool "$ROOT/upstream.json" >/dev/null
 bash -n "$ROOT/scripts/fetch-upstream.sh"
 bash -n "$ROOT/ci/run-sliced.sh"
+bash -n "$ROOT/ci/prepare-linux-image.sh"
+bash -n "$ROOT/ci/prune-checkpoints.sh"
 grep -q 'prepare:' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q 'starkgram3-libs-' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q 'starkgram3-out-' "$ROOT/ci/build-desktop-workflow.yml"

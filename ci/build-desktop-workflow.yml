@@ -2,10 +2,12 @@ name: Starkgram Desktop
 # Checkpoint design (run #8 lesson: one 6h job doing libraries+app loses
 # everything on timeout/failure):
 #  prepare job: libraries only (Windows win.bat / Linux centos_env image),
-#    saved to cache BEFORE any app compile, in 150m slices with a cache
-#    checkpoint after each slice. Its own 355m budget.
+#    saved to cache BEFORE any app compile, in 90m slices (Windows) / 150m slices (Linux image,
+#    checkpointed per library stage in ci/prepare-linux-image.sh) with a
+#    cache checkpoint after each slice. Its own 355m budget. Short slices
+#    bound work lost to timeout/failure/cancel to one slice/one library.
 #  build job: restores libraries + previous out/ checkpoint, compiles the
-#    app in 150m slices, checkpointing out/ after each slice. If a slice
+#    app in 90m slices, checkpointing out/ after each slice. If a slice
 #    budget runs out the job fails AFTER saving, and simply re-running the
 #    workflow resumes from the checkpoint instead of zero.
 #  Cache keys are starkgram3-{libs,out}-<platform>-... with restore-keys
@@ -33,6 +35,9 @@ on:
 permissions:
   contents: write
   actions: write
+  # Linux library layers checkpoint to GHCR registry cache, outside the
+  # shared 10GB Actions cache quota (a 9.2GB GHA blob evicted Windows).
+  packages: write
 concurrency:
   group: starkgram-desktop
   cancel-in-progress: false
@@ -61,6 +66,7 @@ jobs:
       TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
       TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
       BUILD_NUMBER: ${{ inputs.build_number }}
+      CACHE_IMAGE: ghcr.io/${{ github.repository }}-cache
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -182,9 +188,13 @@ jobs:
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
 
-      - name: Expose GitHub runtime for BuildKit GHA cache (Linux)
+      - name: Log in to GHCR for Linux layer checkpoints
         if: matrix.platform == 'linux'
-        uses: crazy-max/ghaction-github-runtime@v3
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       # actions/cache matches an archive only if the path list is identical
       # to the one used by save, hence one restore step per platform.
       - name: Restore libraries checkpoint (Windows)
@@ -216,7 +226,7 @@ jobs:
           Set-Location "$env:RUNNER_TEMP\starkgram-desktop-src"
           git submodule update --init --recursive
           if ($LASTEXITCODE -ne 0) { throw "git submodule update failed" }
-      - name: Prepare Windows libraries slice 1 (150m)
+      - name: Prepare Windows libraries slice 1 (90m)
         if: matrix.platform == 'windows'
         id: prep1
         shell: pwsh
@@ -228,7 +238,7 @@ jobs:
             Write-Host "where $tool -> $first"
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
-          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
       - name: Checkpoint libraries cache (Windows)
         if: always() && matrix.platform == 'windows'
         continue-on-error: true
@@ -236,12 +246,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
-      - name: Prepare Windows libraries slice 2 (150m, resume)
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Prepare Windows libraries slice 2 (90m, resume)
         if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true'
         id: prep2
         shell: pwsh
         run: |
-          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
       - name: Checkpoint libraries cache (Windows)
         if: always() && matrix.platform == 'windows'
         continue-on-error: true
@@ -249,19 +264,36 @@ jobs:
         with:
           path: ${{ runner.temp }}/Libraries
           key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
-      - name: Prepare Linux libraries image (BuildKit GHA layer cache)
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Prepare Windows libraries slice 3 (90m, resume)
+        if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true'
+        id: prep3
+        shell: pwsh
+        run: |
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+      - name: Checkpoint libraries cache (Windows)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep3
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Prepare Linux libraries image slice 1 (150m, per-stage checkpoints)
         if: matrix.platform == 'linux'
-        id: linuxprep
+        id: linuxprep1
         shell: bash
         run: |
-          bash ci/run-sliced.sh 300 'bash ci/prepare-linux-image.sh'
-      - name: Verify Linux libraries image prepared
-        if: matrix.platform == 'linux' && steps.linuxprep.outputs.complete != 'true'
-        shell: bash
-        run: |
-          echo "Linux libraries image not finished in slice; layers checkpointed in GHA cache, re-run to resume."
-          exit 1
-      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHA cache)
+          bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
         if: always() && matrix.platform == 'linux'
         continue-on-error: true
         uses: actions/cache/save@v4
@@ -269,32 +301,48 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.cache/pypoetry
-          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep
+          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Prepare Linux libraries image slice 2 (150m, resume)
+        if: matrix.platform == 'linux' && steps.linuxprep1.outputs.complete != 'true'
+        id: linuxprep2
+        shell: bash
+        run: |
+          bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Verify Linux libraries image prepared
+        if: matrix.platform == 'linux' && steps.linuxprep1.outputs.complete != 'true' && steps.linuxprep2.outputs.complete != 'true'
+        shell: bash
+        run: |
+          echo "Linux libraries image not finished in 2 slices; finished library stages are checkpointed in GHCR registry cache, re-run to resume."
+          exit 1
+      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
+        if: always() && matrix.platform == 'linux'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/pypoetry
+          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
       - name: Verify libraries prepared (Windows)
-        if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true'
+        if: matrix.platform == 'windows' && steps.prep1.outputs.complete != 'true' && steps.prep2.outputs.complete != 'true' && steps.prep3.outputs.complete != 'true'
         shell: pwsh
         run: |
-          throw "Windows libraries not finished in 2 slices; checkpoint saved, re-run the workflow to resume prepare from cache."
+          throw "Windows libraries not finished in 3 slices; checkpoint saved, re-run the workflow to resume prepare from cache."
       - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
         if: always()
         continue-on-error: true
         shell: bash
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          # 10GB repo cache quota: without pruning, every checkpoint save
-          # evicts something else (possibly the other platform). Keep the
-          # newest 1 starkgram3 checkpoint per group (Windows libs alone
-          # are ~2.6GB, so keeping 2 per group busts the shared 10GB quota
-          # once out/ checkpoints land); legacy starkgram2-/
-          # starkgram- archives are deleted only here, after a new-format
-          # checkpoint has been saved in this job.
-          for group in "starkgram3-libs-$PLATFORM-" "starkgram3-out-$PLATFORM-"; do
-            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[1:][] | .id" 2>/dev/null | while read -r id; do
-              [ -n "$id" ] && gh cache delete "$id" || true
-            done
-          done
-          gh cache list --limit 20 || true
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }} drop-legacy
   build:
     # always(): if one platform's prepare leg failed after checkpointing,
     # the other platform must still build; this leg falls back to inline
@@ -315,6 +363,7 @@ jobs:
       TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
       TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
       BUILD_NUMBER: ${{ inputs.build_number }}
+      CACHE_IMAGE: ghcr.io/${{ github.repository }}-cache
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -436,9 +485,13 @@ jobs:
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
 
-      - name: Expose GitHub runtime for BuildKit GHA cache (Linux)
+      - name: Log in to GHCR for Linux layer checkpoints
         if: matrix.platform == 'linux'
-        uses: crazy-max/ghaction-github-runtime@v3
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       # actions/cache matches an archive only if the path list is identical
       # to the one used by save, hence one restore step per platform.
       - name: Restore libraries checkpoint (Windows)
@@ -487,21 +540,44 @@ jobs:
           $present = (Test-Path "$env:RUNNER_TEMP\Libraries") -and ((Get-ChildItem "$env:RUNNER_TEMP\Libraries" -Directory -ErrorAction SilentlyContinue | Measure-Object).Count -gt 3)
           "present=$($present.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Libraries checkpoint present: $present"
-      - name: Inline prepare Windows libraries (fallback, 150m)
+      - name: Inline prepare Windows libraries slice 1 (fallback, 90m)
         if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true'
-        id: inlineprep
+        id: inlineprep1
         shell: pwsh
         run: |
-          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
       - name: Checkpoint libraries cache (Windows)
         if: always() && matrix.platform == 'windows'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline
+          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline1
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Inline prepare Windows libraries slice 2 (fallback, 90m, resume)
+        if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep1.outputs.complete != 'true'
+        id: inlineprep2
+        shell: pwsh
+        run: |
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat'
+      - name: Checkpoint libraries cache (Windows)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-inline2
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
       - name: Verify inline prepare finished (Windows)
-        if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep.outputs.complete != 'true'
+        if: matrix.platform == 'windows' && steps.libscheck.outputs.present != 'true' && steps.inlineprep1.outputs.complete != 'true' && steps.inlineprep2.outputs.complete != 'true'
         shell: pwsh
         run: |
           throw "Windows libraries still preparing; checkpoint saved, re-run the workflow to resume."
@@ -517,12 +593,12 @@ jobs:
           Set-Location "$env:RUNNER_TEMP\starkgram-desktop-src\Telegram"
           cmd /c "configure.bat x64 -D TDESKTOP_API_ID=$env:TELEGRAM_API_ID -D TDESKTOP_API_HASH=$env:TELEGRAM_API_HASH"
           if ($LASTEXITCODE -ne 0) { throw "configure.bat failed" }
-      - name: Build Windows app slice 1 (150m)
+      - name: Build Windows app slice 1 (90m)
         if: matrix.platform == 'windows'
         id: winbuild1
         shell: pwsh
         run: |
-          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
       - name: Prune debug symbols before checkpoint (Windows)
         if: always() && matrix.platform == 'windows'
         shell: pwsh
@@ -541,12 +617,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice1
-      - name: Build Windows app slice 2 (150m, resume)
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Build Windows app slice 2 (90m, resume)
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true'
         id: winbuild2
         shell: pwsh
         run: |
-          & ci/run-sliced.ps1 -Minutes 150 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
       - name: Prune debug symbols before checkpoint (Windows)
         if: always() && matrix.platform == 'windows'
         shell: pwsh
@@ -565,24 +646,92 @@ jobs:
         with:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice2
-      - name: Verify Windows app built
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Build Windows app slice 3 (90m, resume)
         if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true' && steps.winbuild2.outputs.complete != 'true'
+        id: winbuild3
         shell: pwsh
         run: |
-          throw "Windows app not finished in 2 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
-      - name: Prepare Linux libraries image (BuildKit GHA layer cache)
+          & ci/run-sliced.ps1 -Minutes 90 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
+      - name: Prune debug symbols before checkpoint (Windows)
+        if: always() && matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          foreach ($root in "$env:RUNNER_TEMP\starkgram-desktop-src\out", "$env:RUNNER_TEMP\Libraries") {
+            if (Test-Path $root) {
+              Get-ChildItem $root -Recurse -File -Include *.pdb,*.ipdb,*.iobj -ErrorAction SilentlyContinue |
+                Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
+      - name: Checkpoint app out/ cache (slice3)
+        if: always() && matrix.platform == 'windows'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-slice3
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Verify Windows app built
+        if: matrix.platform == 'windows' && steps.winbuild1.outputs.complete != 'true' && steps.winbuild2.outputs.complete != 'true' && steps.winbuild3.outputs.complete != 'true'
+        shell: pwsh
+        run: |
+          throw "Windows app not finished in 3 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
+      - name: Prepare Linux libraries image slice 1 (150m, per-stage checkpoints)
         if: matrix.platform == 'linux'
-        id: linuximage
+        id: linuximage1
         shell: bash
         run: |
-          bash ci/run-sliced.sh 300 'bash ci/prepare-linux-image.sh'
-      - name: Verify Linux libraries image ready
-        if: matrix.platform == 'linux' && steps.linuximage.outputs.complete != 'true'
+          bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
+        if: always() && matrix.platform == 'linux'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/pypoetry
+          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-image1
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Prepare Linux libraries image slice 2 (150m, resume)
+        if: matrix.platform == 'linux' && steps.linuximage1.outputs.complete != 'true'
+        id: linuximage2
         shell: bash
         run: |
-          echo "Linux libraries image not ready; layers checkpointed in GHA cache, re-run to resume."
+          bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Verify Linux libraries image prepared
+        if: matrix.platform == 'linux' && steps.linuximage1.outputs.complete != 'true' && steps.linuximage2.outputs.complete != 'true'
+        shell: bash
+        run: |
+          echo "Linux libraries image not finished in 2 slices; finished library stages are checkpointed in GHCR registry cache, re-run to resume."
           exit 1
-      - name: Build Linux app slice 1 (150m)
+      - name: Checkpoint libraries cache (Linux pip/poetry; image layers in GHCR registry cache)
+        if: always() && matrix.platform == 'linux'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/pypoetry
+          key: starkgram3-libs-linux-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-image2
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Build Linux app slice 1 (90m)
         if: matrix.platform == 'linux'
         id: linuxbuild1
         shell: bash
@@ -590,7 +739,7 @@ jobs:
           set -euo pipefail
           test -n "$TELEGRAM_API_ID" && test -n "$TELEGRAM_API_HASH"
           cd "$RUNNER_TEMP/starkgram-desktop-src"
-          bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 150 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
+          bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
       - name: Checkpoint app out/ cache (linuxslice1)
@@ -600,14 +749,19 @@ jobs:
         with:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice1
-      - name: Build Linux app slice 2 (150m, resume)
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Build Linux app slice 2 (90m, resume)
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true'
         id: linuxbuild2
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/starkgram-desktop-src"
-          bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 150 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
+          bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
           df -h || true
           du -sh out 2>/dev/null || true
       - name: Checkpoint app out/ cache (linuxslice2)
@@ -617,35 +771,44 @@ jobs:
         with:
           path: ${{ runner.temp }}/starkgram-desktop-src/out
           key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice2
-      - name: Verify Linux app built
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Build Linux app slice 3 (90m, resume)
         if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true' && steps.linuxbuild2.outputs.complete != 'true'
+        id: linuxbuild3
         shell: bash
         run: |
-          echo "Linux app not finished in 2 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
+          set -euo pipefail
+          cd "$RUNNER_TEMP/starkgram-desktop-src"
+          bash "$GITHUB_WORKSPACE/ci/run-sliced.sh" 90 "docker run --rm --name starkgram-app-build -u $(id -u) -v $PWD:/usr/src/tdesktop tdesktop:centos_env /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D TDESKTOP_API_ID=$TELEGRAM_API_ID -D TDESKTOP_API_HASH=$TELEGRAM_API_HASH -D Boost_DIR=/usr/local/lib64/cmake/Boost-1.90.0"
+          df -h || true
+          du -sh out 2>/dev/null || true
+      - name: Checkpoint app out/ cache (linuxslice3)
+        if: always() && matrix.platform == 'linux'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-${{ matrix.platform }}-${{ hashFiles('patches/**', 'upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-linuxslice3
+      - name: Prune old checkpoints (keep newest 1 per group)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }}
+      - name: Verify Linux app built
+        if: matrix.platform == 'linux' && steps.linuxbuild1.outputs.complete != 'true' && steps.linuxbuild2.outputs.complete != 'true' && steps.linuxbuild3.outputs.complete != 'true'
+        shell: bash
+        run: |
+          echo "Linux app not finished in 3 slices; out/ checkpoint saved, re-run the workflow to resume the compile."
           exit 1
       - name: Prune old checkpoints (keep newest 1 per group, drop legacy)
         if: always()
         continue-on-error: true
         shell: bash
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          # 10GB repo cache quota: without pruning, every checkpoint save
-          # evicts something else (possibly the other platform). Keep the
-          # newest 1 starkgram3 checkpoint per group (Windows libs alone
-          # are ~2.6GB, so keeping 2 per group busts the shared 10GB quota
-          # once out/ checkpoints land); legacy starkgram2-/
-          # starkgram- archives are deleted only here, after a new-format
-          # checkpoint has been saved in this job.
-          for group in "starkgram3-libs-$PLATFORM-" "starkgram3-out-$PLATFORM-"; do
-            gh cache list --limit 100 --json id,key,createdAt --jq "[.[] | select(.key | startswith(\"$group\"))] | sort_by(.createdAt) | reverse | .[1:][] | .id" 2>/dev/null | while read -r id; do
-              [ -n "$id" ] && gh cache delete "$id" || true
-            done
-          done
-          gh cache list --limit 100 --json id,key --jq ".[] | select(.key | startswith(\"starkgram2-$PLATFORM-\") or startswith(\"starkgram-$PLATFORM-\")) | .id" 2>/dev/null | while read -r id; do
-            [ -n "$id" ] && gh cache delete "$id" || true
-          done
-          gh cache list --limit 20 || true
+        run: bash ci/prune-checkpoints.sh ${{ matrix.platform }} drop-legacy
       - name: Package release asset
         shell: bash
         run: |
@@ -679,6 +842,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       BUILD_NUMBER: ${{ inputs.build_number }}
+      CACHE_IMAGE: ghcr.io/${{ github.repository }}-cache
     steps:
       - uses: actions/download-artifact@v4
         with:
