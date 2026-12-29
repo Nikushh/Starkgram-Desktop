@@ -1,0 +1,80 @@
+diff --git a/Telegram/SourceFiles/calls/calls_userpic.cpp b/Telegram/SourceFiles/calls/calls_userpic.cpp
+--- a/Telegram/SourceFiles/calls/calls_userpic.cpp
++++ b/Telegram/SourceFiles/calls/calls_userpic.cpp
+@@ -202,7 +202,7 @@ void Userpic::createCache(Image *image) {
+ 		}).toImage();
+ 		result = Images::Round(
+ 			std::move(result),
+-			ImageRoundRadius::StarkgramUserpic);
++			ImageRoundRadius::AyuUserpic);
+ 		_userPhoto = Images::PixmapFast(std::move(result));
+ 		_userPhoto.setDevicePixelRatio(style::DevicePixelRatio());
+ 	} else {
+diff --git a/Telegram/SourceFiles/dialogs/ui/dialogs_video_userpic.cpp b/Telegram/SourceFiles/dialogs/ui/dialogs_video_userpic.cpp
+--- a/Telegram/SourceFiles/dialogs/ui/dialogs_video_userpic.cpp
++++ b/Telegram/SourceFiles/dialogs/ui/dialogs_video_userpic.cpp
+@@ -102,7 +102,7 @@ Media::Clip::FrameRequest VideoUserpic::request(int size) const {
+ 		.frame = { size, size },
+ 		.outer = { size, size },
+ 		.factor = style::DevicePixelRatio(),
+-		.radius = ImageRoundRadius::StarkgramUserpic,
++		.radius = ImageRoundRadius::AyuUserpic,
+ 	};
+ }
+ 
+diff --git a/Telegram/SourceFiles/history/view/media/history_view_photo.cpp b/Telegram/SourceFiles/history/view/media/history_view_photo.cpp
+--- a/Telegram/SourceFiles/history/view/media/history_view_photo.cpp
++++ b/Telegram/SourceFiles/history/view/media/history_view_photo.cpp
+@@ -658,7 +658,7 @@ void Photo::validateUserpicImageCache(QSize size, bool forum) const {
+ 	if (StarkgramUserpic::ShouldOverrideShape(shape)) {
+ 		original = Images::Round(
+ 			std::move(original),
+-			ImageRoundRadius::StarkgramUserpic);
++			ImageRoundRadius::AyuUserpic);
+ 	} else {
+ 		original = Images::Round(
+ 			std::move(original),
+diff --git a/Telegram/SourceFiles/settings/settings_privacy_controllers.cpp b/Telegram/SourceFiles/settings/settings_privacy_controllers.cpp
+--- a/Telegram/SourceFiles/settings/settings_privacy_controllers.cpp
++++ b/Telegram/SourceFiles/settings/settings_privacy_controllers.cpp
+@@ -1179,7 +1179,7 @@ object_ptr<Ui::RpWidget> ProfilePhotoPrivacyController::setupMiddleWidget(
+ 				Qt::SmoothTransformation);
+ 			result = Images::Round(
+ 				std::move(result),
+-				ImageRoundRadius::StarkgramUserpic);
++				ImageRoundRadius::AyuUserpic);
+ 			result.setDevicePixelRatio(style::DevicePixelRatio());
+ 			(local ? localPhoto : photo) = std::move(result);
+ 			if (local) {
+diff --git a/Telegram/SourceFiles/ui/controls/userpic_button.cpp b/Telegram/SourceFiles/ui/controls/userpic_button.cpp
+--- a/Telegram/SourceFiles/ui/controls/userpic_button.cpp
++++ b/Telegram/SourceFiles/ui/controls/userpic_button.cpp
+@@ -1165,7 +1165,7 @@ void UserpicButton::showCustom(QImage &&image) {
+ 		_userpic = Ui::PixmapFromImage(
+ 			starkgramOverride
+-			? Images::Round(std::move(small), ImageRoundRadius::StarkgramUserpic)
++			? Images::Round(std::move(small), ImageRoundRadius::AyuUserpic)
+ 			: useForumShape()
+ 			? Images::Round(
+ 				std::move(small),
+@@ -1291,7 +1291,7 @@ void UserpicButton::prepareUserpicPixmap() {
+ 				if (starkgramNP) {
+ 					image = Images::Round(
+ 						std::move(image),
+-						ImageRoundRadius::StarkgramUserpic);
++						ImageRoundRadius::AyuUserpic);
+ 				} else if (useForumShape()) {
+ 					image = Images::Round(
+ 						std::move(image),
+diff --git a/Telegram/SourceFiles/ui/userpic_view.cpp b/Telegram/SourceFiles/ui/userpic_view.cpp
+--- a/Telegram/SourceFiles/ui/userpic_view.cpp
++++ b/Telegram/SourceFiles/ui/userpic_view.cpp
+@@ -173,7 +173,7 @@ void ValidateUserpicCache(
+ 		if (starkgramOverride) {
+ 			view.cached = Images::Round(
+ 				std::move(view.cached),
+-				ImageRoundRadius::StarkgramUserpic);
++				ImageRoundRadius::AyuUserpic);
+ 		} else if (shape == PeerUserpicShape::Monoforum) {
+ 			view.cached = Ui::ApplyMonoforumShape(std::move(view.cached));
+ 		} else if (shape == PeerUserpicShape::Forum) {
