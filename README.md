@@ -7,7 +7,7 @@
 <p align="center">
   <b>The Telegram client that remembers what others delete.</b><br>
   Ghost Mode, deleted &amp; edited history, 3-second audio stickers,
-  repeat-send up to 999 — on Windows and Linux, next to Starkgram on iOS.
+  repeat-send up to 999 — on Windows, next to Starkgram on iOS. Linux lives in [Starkgram-Linux](https://github.com/Nikushh/Starkgram-Linux).
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 > ⚠️ **Honest status:** Starkgram Desktop is work in progress. The features
 > below are implemented in code (patches `0001`–`0012` on a pinned GPL
-> base), but **no build has been tested on real Windows/Linux yet**.
+> base), but **no build has been tested on real Windows yet**.
 > Published ≠ compiled ≠ tested. First public builds will land in
 > [Releases](https://github.com/Nikushh/Starkgram-Desktop/releases).
 
@@ -113,11 +113,6 @@ nothing to download yet — star the repo to get notified.
 2. Unzip it anywhere.
 3. Run the `.exe` inside and sign in (QR sign-in included).
 
-**Linux**
-
-1. Download `starkgram-desktop-build-<n>-by-nikush-linux.zip` from Releases.
-2. Unzip it, then make the binary executable: `chmod +x <binary>`.
-3. Run it and sign in (QR sign-in included).
 
 > Telegram API credentials are supplied only as CI secrets and are
 > embedded in built binaries; anyone downloading a public release binary

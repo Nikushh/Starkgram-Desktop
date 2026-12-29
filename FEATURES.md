@@ -1,4 +1,6 @@
-# Starkgram Desktop (Windows + Linux) — checklist
+# Starkgram Desktop (Windows) — checklist
+
+Linux split into Nikushh/Starkgram-Linux on 2026-12-29; this repo is Windows-only.
 
 Base GPL pinnata: commit `b4ae06c3e4b9831027c863e5dbb0a70fe8b66404`
 (2026-12-15), GPL-3.0, fork C++/Qt di Telegram Desktop.
