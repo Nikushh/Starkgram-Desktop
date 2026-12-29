@@ -13,14 +13,19 @@ bash -n "$ROOT/ci/prune-checkpoints.sh"
 bash -n "$ROOT/ci/linux-out-checkpoint.sh"
 bash -n "$ROOT/ci/adopt-legacy-linux-out.sh"
 bash -n "$ROOT/ci/prune-legacy-linux-cache.sh"
+bash -n "$ROOT/ci/cache-probe-linux.sh"
 # Per-platform job graph: build-<platform> must need only its own
 # prepare-<platform> (a matrix needs would wait for both platforms);
 # release needs both build jobs but publishes whichever succeeded.
-for job in prepare-linux prepare-windows build-linux build-windows release; do
+for job in cache-probe-linux cache-probe-windows prepare-linux prepare-windows build-linux build-windows release; do
   grep -q "^  $job:" "$ROOT/ci/build-desktop-workflow.yml" || { echo "missing job $job"; exit 1; }
 done
+grep -q '^    needs: cache-probe-linux$' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q '^    needs: cache-probe-windows$' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q '^    needs: prepare-linux$' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q '^    needs: prepare-windows$' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q 'lookup-only: true' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q 'allow_cold_cache' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q '^    needs: \[build-linux, build-windows\]$' "$ROOT/ci/build-desktop-workflow.yml"
 if grep -qE '^  (prepare|build):$|^    needs: (prepare|build)$' "$ROOT/ci/build-desktop-workflow.yml"; then
   echo "old matrix prepare/build job remains; platforms would wait on each other"; exit 1
@@ -29,7 +34,9 @@ grep -q 'starkgram3-libs-' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q 'starkgram3-out-' "$ROOT/ci/build-desktop-workflow.yml"
 # Cache transition guards: legacy GHA blob is import-only, exports go to
 # GHCR registry cache; a type=gha export would re-evict Windows.
-grep -q -- '--cache-from "type=gha,scope=starkgram-centos-env"' "$ROOT/ci/prepare-linux-image.sh"
+grep -q -- '--cache-from "type=gha,version=2,scope=starkgram-centos-env"' "$ROOT/ci/prepare-linux-image.sh"
+grep -q 'ACTIONS_CACHE_SERVICE_V2=true' "$ROOT/ci/prepare-linux-image.sh"
+grep -q 'version=2,scope=starkgram-centos-env' "$ROOT/ci/cache-probe-linux.sh"
 # Run #16: runtime env is invisible to run: steps and v2 renamed the
 # URL var; both must stay handled or legacy import silently disables.
 grep -q 'ACTIONS_RESULTS_URL' "$ROOT/ci/prepare-linux-image.sh"

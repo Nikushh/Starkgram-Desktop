@@ -67,11 +67,22 @@ fi
 # workflow exposes it with crazy-max/ghaction-github-runtime before
 # this script. Cache service v2 uses ACTIONS_RESULTS_URL; v1 used
 # ACTIONS_CACHE_URL. Accept either, warn loudly if neither is present.
-if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ] && { [ -n "${ACTIONS_RESULTS_URL:-}" ] || [ -n "${ACTIONS_CACHE_URL:-}" ]; }; then
-  cache_from+=(--cache-from "type=gha,scope=starkgram-centos-env")
-  echo "Legacy GHA cache import enabled (scope=starkgram-centos-env, read-only)"
+# Presence only, never values. Run #17: token+results URL were exposed
+# but ACTIONS_CACHE_SERVICE_V2 was not, so BuildKit defaulted to cache
+# service v1 and never found the v2 index (importing/CACHED = 0).
+# Force v2 explicitly in the cache-from string AND the env.
+for v in ACTIONS_RUNTIME_TOKEN ACTIONS_RESULTS_URL ACTIONS_CACHE_URL ACTIONS_CACHE_SERVICE_V2; do
+  if [ -n "${!v:-}" ]; then echo "cache env $v: present"; else echo "cache env $v: MISSING"; fi
+done
+if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ] && [ -n "${ACTIONS_RESULTS_URL:-}" ]; then
+  export ACTIONS_CACHE_SERVICE_V2=true
+  cache_from+=(--cache-from "type=gha,version=2,scope=starkgram-centos-env")
+  echo "Legacy GHA cache import enabled (type=gha,version=2,scope=starkgram-centos-env, read-only)"
+elif docker buildx imagetools inspect "$cache_image:centos-final" >/dev/null 2>&1; then
+  echo "Legacy GHA env missing but GHCR centos-final present; using GHCR only"
 else
-  echo "WARNING: Actions cache runtime env missing; legacy GHA import DISABLED, stages will recompile" >&2
+  echo "ERROR: Actions cache runtime env missing and no GHCR centos-final; refusing silent cold recompile" >&2
+  exit 1
 fi
 finish_image() {
   docker buildx prune -af || true
@@ -87,7 +98,7 @@ finish_image() {
 # and slice 2 resumes stage checkpointing from GHCR tags.
 probe_minutes="${STARKGRAM_FINAL_CACHE_PROBE_MINUTES:-100}"
 echo "=== Final image first (cache probe, max ${probe_minutes}m) ==="
-if timeout "${probe_minutes}m" docker buildx build "${cache_from[@]}" \
+if timeout "${probe_minutes}m" docker buildx build --progress=plain "${cache_from[@]}" \
     --cache-from "type=registry,ref=$cache_image:centos-final" \
     --cache-to "type=registry,ref=$cache_image:centos-final,mode=min,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
     -t tdesktop:centos_env --load -f "$generated" .; then
@@ -106,13 +117,13 @@ for stage in "${stages[@]}"; do
   # stage it may depend on; later stages are not needed yet.
   cache_from+=(--cache-from "type=registry,ref=$cache_image:centos-$stage")
   echo "=== Stage $stage: build + checkpoint to $cache_image:centos-$stage ==="
-  docker buildx build "${cache_from[@]}" \
+  docker buildx build --progress=plain "${cache_from[@]}" \
     --cache-to "type=registry,ref=$cache_image:centos-$stage,mode=min,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
     --target "$stage" --output type=cacheonly -f "$generated" .
   echo "=== Stage $stage checkpointed ==="
 done
 echo "=== Final image assembly (all libraries checkpointed) ==="
-docker buildx build "${cache_from[@]}" \
+docker buildx build --progress=plain "${cache_from[@]}" \
   --cache-from "type=registry,ref=$cache_image:centos-final" \
   --cache-to "type=registry,ref=$cache_image:centos-final,mode=min,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
   -t tdesktop:centos_env --load -f "$generated" .

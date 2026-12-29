@@ -52,7 +52,12 @@ on:
         required: true
         default: check
         type: choice
-        options: [check, build]
+        options: [check, cache-probe, build]
+      allow_cold_cache:
+        description: Bypass the mandatory cache-hit probe (cold rebuild, hours)
+        required: false
+        default: false
+        type: boolean
       build_number:
         description: Minimum build number; if that Release already exists the next free number is used automatically, so every build gets its own dedicated Release
         required: true
@@ -75,9 +80,88 @@ jobs:
         with: {persist-credentials: false}
       - run: bash ci/check.sh
       - run: bash scripts/fetch-upstream.sh "$RUNNER_TEMP/starkgram-desktop-src"
+
+  # Mandatory short cache-hit gate before any long build (run #17
+  # recompiled stages for hours while 12.5GB legacy cache sat unused:
+  # BuildKit type=gha defaulted to cache service v1 because
+  # ACTIONS_CACHE_SERVICE_V2 was not exposed). Probe proves, in
+  # minutes and without downloading checkpoints: legacy GHA import
+  # and/or GHCR centos-final, Linux out/ (GHCR or legacy slice), and
+  # the Windows libraries checkpoint restore-keys match. A miss
+  # fails here instead of after hours; allow_cold_cache is the only
+  # explicit bypass.
+  cache-probe-linux:
+    if: inputs.mode == 'build' || inputs.mode == 'cache-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CACHE_IMAGE: ghcr.io/${{ github.repository }}-cache
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Log in to GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Expose Actions cache runtime env
+        uses: crazy-max/ghaction-github-runtime@v3
+      - name: Lookup legacy Linux out/ slice (no download)
+        id: legacyout
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-linux-${{ hashFiles('patches/**', 'upstream.json') }}-
+          restore-keys: |
+            starkgram3-out-linux-
+          lookup-only: true
+      - name: Probe legacy GHA import + GHCR + Linux out/
+        shell: bash
+        env:
+          LEGACY_OUT_MATCHED_KEY: ${{ steps.legacyout.outputs.cache-matched-key }}
+        run: bash ci/cache-probe-linux.sh
+  cache-probe-windows:
+    if: inputs.mode == 'build' || inputs.mode == 'cache-probe'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Lookup Windows libraries checkpoint (no download)
+        id: winlibs
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/Libraries
+          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-
+            starkgram2-windows-
+            starkgram-windows-
+          lookup-only: true
+      - name: Lookup Windows out/ checkpoint (no download)
+        id: winout
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-windows-${{ hashFiles('patches/**', 'upstream.json') }}-
+          restore-keys: |
+            starkgram3-out-windows-
+            starkgram2-windows-
+            starkgram-windows-
+          lookup-only: true
+      - name: Require Windows libraries cache hit
+        shell: pwsh
+        run: |
+          Write-Host "Windows libs matched key: ${{ steps.winlibs.outputs.cache-matched-key }}"
+          Write-Host "Windows out matched key: ${{ steps.winout.outputs.cache-matched-key }}"
+          if (-not "${{ steps.winlibs.outputs.cache-matched-key }}") {
+            throw "CACHE MISS: no Windows libraries checkpoint matches starkgram3-libs-windows- restore-keys; refusing long cold prepare (set allow_cold_cache to bypass)"
+          }
   prepare-linux:
     name: prepare-linux
-    if: inputs.mode == 'build'
+    needs: cache-probe-linux
+    if: always() && inputs.mode == 'build' && (needs.cache-probe-linux.result == 'success' || inputs.allow_cold_cache)
     strategy:
       fail-fast: false
       matrix:
@@ -362,7 +446,8 @@ jobs:
         run: bash ci/prune-checkpoints.sh windows drop-legacy
   prepare-windows:
     name: prepare-windows
-    if: inputs.mode == 'build'
+    needs: cache-probe-windows
+    if: always() && inputs.mode == 'build' && (needs.cache-probe-windows.result == 'success' || inputs.allow_cold_cache)
     strategy:
       fail-fast: false
       matrix:
