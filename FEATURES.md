@@ -1,12 +1,12 @@
 # Starkgram Desktop (Windows) — checklist
 
-Linux split into Nikushh/Starkgram-Linux on 2026-12-29; this repo is Windows-only.
+Windows-only.
 
 Base GPL pinnata: commit `b4ae06c3e4b9831027c863e5dbb0a70fe8b66404`
 (2026-12-15), GPL-3.0, fork C++/Qt di Telegram Desktop.
 Stato: `[ ]` da implementare, `[~]` presente/integrata nel codice ma non
-compilata/provata su Windows e Linux, `[x]` compilata e provata su entrambi.
-Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
+compilata/provata su Windows, `[x]` compilata e provata su Windows reale.
+Nessuna funzione è `[x]` finché non è provata su Windows reale.
 
 ## A. Funzioni desktop già nella base (nome visibile: Starkgram)
 - [~] Ghost Mode granulare (letto, storie, online, typing, upload, lock opzioni)
@@ -66,7 +66,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       custom emoji: preview immediata da thumbnail inline + repaint;
       audit Ghost: fix online ripetuto, gate delivery report ed emoji
       Seen, offline per tutti gli account, diagnostica lock/azioni
-      esplicite. Non compilata/provata su Windows/Linux.
+      esplicite. Non compilata/provata su Windows.
 - [~] Patch 0008: personalizzazione equivalente desktop (UI originale
       red/gold, nessun asset copiato): Chat in ordine salva/configura
       eliminati, salva/configura modifiche, traduttore/servizio/lingua,
@@ -82,7 +82,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       Smerigliato con trasparenza/colore, sfondo nelle chat
       scegli/aggiungi, badge non letti varianti con testo Starkgram
       red/gold (niente notch). Fix refusi opacità patch 0007.
-      Non compilata/provata su Windows/Linux.
+      Non compilata/provata su Windows.
 - [~] Patch 0009: foto profilo animate senza Premium in lista chat e
       chat (gate peer Premium rimosso nei 3 validateVideoUserpic;
       toggle Aspetto it/en/ru red/gold default ON; PowerSaving
@@ -96,7 +96,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       it/en/ru, stato attivo, pulsante ✕ con stato dismissed,
       toggle live senza riavvio, niente duplicati; pannello album
       sticker audio chiudibile Back/Close/Esc, parent finestra,
-      stile red/gold. Non compilata/provata su Windows/Linux.
+      stile red/gold. Non compilata/provata su Windows.
 - [~] Patch 0010: sticker audio creazione completa desktop —
       pulsante Crea in Impostazioni e negli album, import
       audio/video o registrazione microfono (auto-stop 3s),
@@ -110,7 +110,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       2 colonne, larghezza minima testo intero, lista wrap).
       Limiti: invio come documento .webm starkgram-audio-sticker.webm
       (anteprima interna dalla patch 0017).
-      Non compilata/provata su Windows/Linux.
+      Non compilata/provata su Windows.
 - [~] Patch 0011: audit impostazioni — funzioni complesse e righe
       valore cycle-on-tap sostituite da pagine dedicate ordinate
       (anteprima, righe/slider/opzioni, reset): reazioni, menu
@@ -124,7 +124,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       switch rossi red/gold anche su toggle diretti/filtri/ghost/
       collapsible; sezioni ordinate; pagina Font con import per
       primo, anteprima e reset, preset dopo; 77 nuove chiavi it/en/ru.
-      Non compilata/provata su Windows/Linux.
+      Non compilata/provata su Windows.
 - [~] Patch 0012: foto/video in arrivo a tempo o visualizzazione
       singola riutilizzabili — riapribili più volte dopo la visione
       e salvabili in file/galleria (bypass solo per questi media di
@@ -140,7 +140,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       su Desktop non esistono (nulla da sbloccare). Apertura segna
       comunque letto lato server (salvo Ghost Mode); cancellazione
       server/auto-delete chat può comunque rimuovere il messaggio.
-      Non compilata/provata su Windows/Linux.
+      Non compilata/provata su Windows.
 - [~] Patch 0015: foto/video timer/1-visual — azione esplicita
       «Distruggi e segna come vista» in viewer e menu contestuale
       (segna vista al mittente bypassando Ghost solo per quell'item,
@@ -203,7 +203,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       guard reali; Ghost è globale per account (drawer/
       impostazioni), nessuna riga per-chat finta; traccia online
       non esiste su desktop, non aggiunta. Non compilata/provata
-      su Windows/Linux.
+      su Windows.
 - [~] Patch 0023: traduci intere chat gratuita (niente gate
       Premium locale, niente attesa riconoscimento lingua): voce
       sempre presente in menu header chat e menu profilo
@@ -224,7 +224,7 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       dettagli in ordine pill Starkgram #ID (click copia ID),
       cellulare, username con QR, bio, poi badge/serie.
       Niente branding Leadgram, niente funzioni finte.
-      Non compilata/provata su Windows/Linux.
+      Non compilata/provata su Windows.
 - [~] Patch 0024: menu vetro header chat/gruppo/canale/bot e
       menu profilo seguono le impostazioni vetro bolle
       (velo opacità 0.82–0.97 da trasparenza; blur vero del
@@ -255,14 +255,14 @@ Nessuna funzione è `[x]` finché non è provata su Windows e Linux reali.
       nativa Telegram dov'era. Non compilata/provata.
 - [~] Bottone Controlla aggiornamenti: solo al tocco, API pubblica
       GitHub Releases, confronto build, stati localizzati,
-      download asset Windows/Linux senza installazione silenziosa
+      download asset Windows senza installazione silenziosa
 
 ## Icona
 - [~] Logo Starkgram fornito da Emanuele in
       `assets/starkgram-logo.jpg` (emblema + lettering);
       icone desktop derivate in `assets/icon/` (PNG 16–1024, `.ico`
       Windows), crop centrato sull'emblema perché il lettering è
-      illeggibile a piccole dimensioni. Collegata a icon256.ico/png Windows/Linux in patch 0001; e, in una patch iOS successiva, all'icona iOS.
+      illeggibile a piccole dimensioni. Collegata a icon256.ico Windows in patch 0001; e, in una patch iOS successiva, all'icona iOS.
 
 ## Regole
 - Nome visibile: **Starkgram** ovunque. Patch 0004 rinomina anche

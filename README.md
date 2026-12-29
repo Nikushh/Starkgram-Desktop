@@ -7,7 +7,7 @@
 <p align="center">
   <b>The Telegram client that remembers what others delete.</b><br>
   Ghost Mode, deleted &amp; edited history, 3-second audio stickers,
-  repeat-send up to 999 — on Windows, next to Starkgram on iOS. Linux lives in [Starkgram-Linux](https://github.com/Nikushh/Starkgram-Linux).
+  repeat-send up to 999 — on Windows, next to Starkgram on iOS.
 </p>
 
 <p align="center">
@@ -76,26 +76,26 @@
 
 🧪 = implemented in code, not yet device-tested
 
-| Feature | iOS | Windows | Linux |
-|---|:---:|:---:|:---:|
-| Ghost Mode (read / stories / online / typing) | 🧪 | 🧪 | 🧪 |
-| Deleted & edited history, per category | 🧪 | 🧪 | 🧪 |
-| Saved history by chat, manual delete | 🧪 | 🧪 | 🧪 |
-| Audio animated stickers (3s) + albums | 🧪 | 🧪 | 🧪 |
-| Repeat-send up to 999 | 🧪 | 🧪 | 🧪 |
-| Reusable view-once/timed photo/video + Burn (local only) | — | 🧪 | 🧪 |
-| Whole-message format / font toolbar | 🧪 | 🧪 | 🧪 |
-| Starkgram profile badge | 🧪 | 🧪 | 🧪 |
-| Tap-only update check button | 🧪 | 🧪 | 🧪 |
-| Searchable menu 🇮🇹/🇬🇧/🇷🇺 | 🧪 | 🧪 | 🧪 |
-| QR sign-in | 🧪 | 🧪 | 🧪 |
-| On-device transcription | 🧪 | 🧪 | 🧪 |
-| New Year / countdown / streaks | 🧪 | 🧪 | 🧪 |
-| Filters, shadow ban, StarkForward | 🧪 | 🧪 | 🧪 |
-| Message Shot | 🧪 | 🧪 | 🧪 |
-| Animated profile photos, no Premium | 🧪 | 🧪 | 🧪 |
-| Unlimited folders (extra = local-only) | 🧪 | 🧪 | 🧪 |
-| Format toolbar + audio-sticker panel close | 🧪 | 🧪 | 🧪 |
+| Feature | iOS | Windows |
+|---|:---:|:---:|
+| Ghost Mode (read / stories / online / typing) | 🧪 | 🧪 |
+| Deleted & edited history, per category | 🧪 | 🧪 |
+| Saved history by chat, manual delete | 🧪 | 🧪 |
+| Audio animated stickers (3s) + albums | 🧪 | 🧪 |
+| Repeat-send up to 999 | 🧪 | 🧪 |
+| Reusable view-once/timed photo/video + Burn (local only) | — | 🧪 |
+| Whole-message format / font toolbar | 🧪 | 🧪 |
+| Starkgram profile badge | 🧪 | 🧪 |
+| Tap-only update check button | 🧪 | 🧪 |
+| Searchable menu 🇮🇹/🇬🇧/🇷🇺 | 🧪 | 🧪 |
+| QR sign-in | 🧪 | 🧪 |
+| On-device transcription | 🧪 | 🧪 |
+| New Year / countdown / streaks | 🧪 | 🧪 |
+| Filters, shadow ban, StarkForward | 🧪 | 🧪 |
+| Message Shot | 🧪 | 🧪 |
+| Animated profile photos, no Premium | 🧪 | 🧪 |
+| Unlimited folders (extra = local-only) | 🧪 | 🧪 |
+| Format toolbar + audio-sticker panel close | 🧪 | 🧪 |
 
 Full honest checklist: [`FEATURES.md`](FEATURES.md).
 
