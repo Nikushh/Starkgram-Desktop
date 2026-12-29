@@ -10,7 +10,18 @@ bash -n "$ROOT/scripts/fetch-upstream.sh"
 bash -n "$ROOT/ci/run-sliced.sh"
 bash -n "$ROOT/ci/prepare-linux-image.sh"
 bash -n "$ROOT/ci/prune-checkpoints.sh"
-grep -q 'prepare:' "$ROOT/ci/build-desktop-workflow.yml"
+# Per-platform job graph: build-<platform> must need only its own
+# prepare-<platform> (a matrix needs would wait for both platforms);
+# release needs both builds.
+for job in prepare-linux prepare-windows build-linux build-windows release; do
+  grep -q "^  $job:" "$ROOT/ci/build-desktop-workflow.yml" || { echo "missing job $job"; exit 1; }
+done
+grep -q '^    needs: prepare-linux$' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q '^    needs: prepare-windows$' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q '^    needs: \[build-linux, build-windows\]$' "$ROOT/ci/build-desktop-workflow.yml"
+if grep -qE '^  (prepare|build):$|^    needs: (prepare|build)$' "$ROOT/ci/build-desktop-workflow.yml"; then
+  echo "old matrix prepare/build job remains; platforms would wait on each other"; exit 1
+fi
 grep -q 'starkgram3-libs-' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q 'starkgram3-out-' "$ROOT/ci/build-desktop-workflow.yml"
 # Cache transition guards: legacy GHA blob is import-only, exports go to
