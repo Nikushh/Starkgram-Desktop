@@ -49,7 +49,7 @@ diff --git a/Telegram/SourceFiles/settings/settings_privacy_controllers.cpp b/Te
 diff --git a/Telegram/SourceFiles/ui/controls/userpic_button.cpp b/Telegram/SourceFiles/ui/controls/userpic_button.cpp
 --- a/Telegram/SourceFiles/ui/controls/userpic_button.cpp
 +++ b/Telegram/SourceFiles/ui/controls/userpic_button.cpp
-@@ -1165,7 +1165,7 @@ void UserpicButton::showCustom(QImage &&image) {
+@@ -1165,6 +1165,6 @@ void UserpicButton::showCustom(QImage &&image) {
  		_userpic = Ui::PixmapFromImage(
  			starkgramOverride
 -			? Images::Round(std::move(small), ImageRoundRadius::StarkgramUserpic)

@@ -47,4 +47,8 @@ test "$(grep -c 'ImageRoundRadius::AyuUserpic' "$ROOT/patches/0026-starkgram-use
 if grep -q '+.*ImageRoundRadius::StarkgramUserpic' "$ROOT/patches/0026-starkgram-userpic-radius-enum-fix.patch"; then
   echo "patch 0026 reintroduces nonexistent enum value"; exit 1
 fi
+# Every patch must parse: corrupt hunk counts fail all jobs at apply time.
+for patch in "$ROOT"/patches/*.patch; do
+  git apply --numstat "$patch" >/dev/null || { echo "corrupt patch: $patch"; exit 1; }
+done
 echo "Starkgram Desktop scaffold checks passed"
