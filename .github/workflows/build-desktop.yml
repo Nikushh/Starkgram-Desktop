@@ -28,7 +28,16 @@ name: Starkgram Desktop
 #    Cache separation: Linux uses ZERO Actions cache (libraries image
 #    layers and app out/ checkpoint both in GHCR), so the shared 10GB
 #    Actions quota is Windows-only and neither platform evicts the
-#    other. Old starkgram3 checkpoints are pruned to the newest 1 per group and
+#    other. ONE-TIME TRANSITION (run #16: 12.5GB legacy Linux cache
+#    sat unused, Windows checkpoint evicted): the legacy BuildKit GHA
+#    blob is imported read-only (runtime env exposed explicitly, it
+#    is not visible to run: steps) and re-exported to GHCR
+#    centos-final; the newest legacy Linux out/ slice is restored,
+#    adopted with patched files forced to rebuild, re-saved to GHCR
+#    linux-out. Legacy entries are pruned only after the GHCR
+#    replacement manifest is verified (ci/prune-legacy-linux-cache.sh);
+#    the duplicate older out/ slice is pruned immediately, newest
+#    always kept, freeing quota for Windows checkpoints. Old starkgram3 checkpoints are pruned to the newest 1 per group and
 #    legacy archives are deleted after the first successful new save, so
 #    the repo stays under the 10GB cache quota instead of evicting the
 #    newest checkpoint. sccache/ccache intentionally not used: compilers
@@ -210,6 +219,16 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # type=gha cache import needs ACTIONS_RUNTIME_TOKEN +
+      # ACTIONS_RESULTS_URL, which GitHub gives only to JS/Docker
+      # actions, never to run: steps (run #16 recompiled everything).
+      - name: Expose Actions cache runtime env (legacy GHA import)
+        if: matrix.platform == 'linux'
+        uses: crazy-max/ghaction-github-runtime@v3
+      - name: Prune duplicate legacy Linux out cache (keep newest)
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh duplicate-out
       # actions/cache matches an archive only if the path list is identical
       # to the one used by save, hence one restore step per platform.
       - name: Restore libraries checkpoint (Windows)
@@ -224,6 +243,7 @@ jobs:
             starkgram-${{ matrix.platform }}-
       - name: Restore app out/ checkpoint (Linux, GHCR)
         if: matrix.platform == 'linux'
+        id: linuxout
         continue-on-error: true
         shell: bash
         env:
@@ -314,6 +334,11 @@ jobs:
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Prune legacy BuildKit cache (after GHCR centos-final verified)
+        if: matrix.platform == 'linux' && (steps.linuxprep1.outputs.complete == 'true' || steps.linuxprep2.outputs.complete == 'true')
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh buildkit
       - name: Verify Linux libraries image prepared
         if: matrix.platform == 'linux' && steps.linuxprep1.outputs.complete != 'true' && steps.linuxprep2.outputs.complete != 'true'
         shell: bash
@@ -479,6 +504,16 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # type=gha cache import needs ACTIONS_RUNTIME_TOKEN +
+      # ACTIONS_RESULTS_URL, which GitHub gives only to JS/Docker
+      # actions, never to run: steps (run #16 recompiled everything).
+      - name: Expose Actions cache runtime env (legacy GHA import)
+        if: matrix.platform == 'linux'
+        uses: crazy-max/ghaction-github-runtime@v3
+      - name: Prune duplicate legacy Linux out cache (keep newest)
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh duplicate-out
       # actions/cache matches an archive only if the path list is identical
       # to the one used by save, hence one restore step per platform.
       - name: Restore libraries checkpoint (Windows)
@@ -493,6 +528,7 @@ jobs:
             starkgram-${{ matrix.platform }}-
       - name: Restore app out/ checkpoint (Linux, GHCR)
         if: matrix.platform == 'linux'
+        id: linuxout
         continue-on-error: true
         shell: bash
         env:
@@ -583,6 +619,11 @@ jobs:
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Prune legacy BuildKit cache (after GHCR centos-final verified)
+        if: matrix.platform == 'linux' && (steps.linuxprep1.outputs.complete == 'true' || steps.linuxprep2.outputs.complete == 'true')
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh buildkit
       - name: Verify Linux libraries image prepared
         if: matrix.platform == 'linux' && steps.linuxprep1.outputs.complete != 'true' && steps.linuxprep2.outputs.complete != 'true'
         shell: bash
@@ -752,6 +793,16 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # type=gha cache import needs ACTIONS_RUNTIME_TOKEN +
+      # ACTIONS_RESULTS_URL, which GitHub gives only to JS/Docker
+      # actions, never to run: steps (run #16 recompiled everything).
+      - name: Expose Actions cache runtime env (legacy GHA import)
+        if: matrix.platform == 'linux'
+        uses: crazy-max/ghaction-github-runtime@v3
+      - name: Prune duplicate legacy Linux out cache (keep newest)
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh duplicate-out
       # actions/cache matches an archive only if the path list is identical
       # to the one used by save, hence one restore step per platform.
       - name: Restore libraries checkpoint (Windows)
@@ -776,11 +827,41 @@ jobs:
             starkgram-${{ matrix.platform }}-
       - name: Restore app out/ checkpoint (Linux, GHCR)
         if: matrix.platform == 'linux'
+        id: linuxout
         continue-on-error: true
         shell: bash
         env:
           OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
         run: bash ci/linux-out-checkpoint.sh restore
+      # Transition: adopt newest legacy Actions out/ slice (pre-0026
+      # hash) only when GHCR had no exact-hash checkpoint, re-save it
+      # to GHCR, then prune legacy slices (script verifies GHCR first).
+      - name: Restore legacy Linux out/ checkpoint (Actions cache, transition)
+        if: matrix.platform == 'linux' && steps.linuxout.outputs.restored != 'true'
+        id: legacyout
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-linux-${{ hashFiles('patches/**', 'upstream.json') }}-
+          restore-keys: |
+            starkgram3-out-linux-
+      - name: Adopt legacy Linux out/ (force patched rebuild)
+        if: matrix.platform == 'linux' && steps.legacyout.outputs.cache-matched-key != ''
+        shell: bash
+        run: bash ci/adopt-legacy-linux-out.sh
+      - name: Save adopted Linux out/ checkpoint to GHCR
+        if: matrix.platform == 'linux' && steps.legacyout.outputs.cache-matched-key != ''
+        continue-on-error: true
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
+      - name: Prune legacy Linux out cache (after GHCR verified)
+        if: matrix.platform == 'linux' && steps.legacyout.outputs.cache-matched-key != ''
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh out
       - name: Submodules (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -958,6 +1039,11 @@ jobs:
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Prune legacy BuildKit cache (after GHCR centos-final verified)
+        if: matrix.platform == 'linux' && (steps.linuximage1.outputs.complete == 'true' || steps.linuximage2.outputs.complete == 'true')
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh buildkit
       - name: Verify Linux libraries image prepared
         if: matrix.platform == 'linux' && steps.linuximage1.outputs.complete != 'true' && steps.linuximage2.outputs.complete != 'true'
         shell: bash
@@ -1219,6 +1305,16 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # type=gha cache import needs ACTIONS_RUNTIME_TOKEN +
+      # ACTIONS_RESULTS_URL, which GitHub gives only to JS/Docker
+      # actions, never to run: steps (run #16 recompiled everything).
+      - name: Expose Actions cache runtime env (legacy GHA import)
+        if: matrix.platform == 'linux'
+        uses: crazy-max/ghaction-github-runtime@v3
+      - name: Prune duplicate legacy Linux out cache (keep newest)
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh duplicate-out
       # actions/cache matches an archive only if the path list is identical
       # to the one used by save, hence one restore step per platform.
       - name: Restore libraries checkpoint (Windows)
@@ -1243,11 +1339,41 @@ jobs:
             starkgram-${{ matrix.platform }}-
       - name: Restore app out/ checkpoint (Linux, GHCR)
         if: matrix.platform == 'linux'
+        id: linuxout
         continue-on-error: true
         shell: bash
         env:
           OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
         run: bash ci/linux-out-checkpoint.sh restore
+      # Transition: adopt newest legacy Actions out/ slice (pre-0026
+      # hash) only when GHCR had no exact-hash checkpoint, re-save it
+      # to GHCR, then prune legacy slices (script verifies GHCR first).
+      - name: Restore legacy Linux out/ checkpoint (Actions cache, transition)
+        if: matrix.platform == 'linux' && steps.linuxout.outputs.restored != 'true'
+        id: legacyout
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/starkgram-desktop-src/out
+          key: starkgram3-out-linux-${{ hashFiles('patches/**', 'upstream.json') }}-
+          restore-keys: |
+            starkgram3-out-linux-
+      - name: Adopt legacy Linux out/ (force patched rebuild)
+        if: matrix.platform == 'linux' && steps.legacyout.outputs.cache-matched-key != ''
+        shell: bash
+        run: bash ci/adopt-legacy-linux-out.sh
+      - name: Save adopted Linux out/ checkpoint to GHCR
+        if: matrix.platform == 'linux' && steps.legacyout.outputs.cache-matched-key != ''
+        continue-on-error: true
+        shell: bash
+        env:
+          OUT_HASH: ${{ hashFiles('patches/**', 'upstream.json') }}
+        run: bash ci/linux-out-checkpoint.sh save
+      - name: Prune legacy Linux out cache (after GHCR verified)
+        if: matrix.platform == 'linux' && steps.legacyout.outputs.cache-matched-key != ''
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh out
       - name: Submodules (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -1425,6 +1551,11 @@ jobs:
         shell: bash
         run: |
           bash ci/run-sliced.sh 150 'bash ci/prepare-linux-image.sh'
+      - name: Prune legacy BuildKit cache (after GHCR centos-final verified)
+        if: matrix.platform == 'linux' && (steps.linuximage1.outputs.complete == 'true' || steps.linuximage2.outputs.complete == 'true')
+        continue-on-error: true
+        shell: bash
+        run: bash ci/prune-legacy-linux-cache.sh buildkit
       - name: Verify Linux libraries image prepared
         if: matrix.platform == 'linux' && steps.linuximage1.outputs.complete != 'true' && steps.linuximage2.outputs.complete != 'true'
         shell: bash
