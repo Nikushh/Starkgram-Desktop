@@ -62,10 +62,16 @@ fi
 # Legacy GHA cache from run #13: import only, never export (see header).
 # Multiple --cache-from flags are cumulative in buildx; order is not a
 # priority, BuildKit queries every source. type=gha needs the Actions
-# cache env, present on hosted runners; skip it anywhere else.
-if [ -n "${ACTIONS_CACHE_URL:-}" ] && [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
+# cache runtime env, which GitHub does NOT expose to plain run: steps
+# (run #16 silently recompiled every stage because of this): the
+# workflow exposes it with crazy-max/ghaction-github-runtime before
+# this script. Cache service v2 uses ACTIONS_RESULTS_URL; v1 used
+# ACTIONS_CACHE_URL. Accept either, warn loudly if neither is present.
+if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ] && { [ -n "${ACTIONS_RESULTS_URL:-}" ] || [ -n "${ACTIONS_CACHE_URL:-}" ]; }; then
   cache_from+=(--cache-from "type=gha,scope=starkgram-centos-env")
   echo "Legacy GHA cache import enabled (scope=starkgram-centos-env, read-only)"
+else
+  echo "WARNING: Actions cache runtime env missing; legacy GHA import DISABLED, stages will recompile" >&2
 fi
 finish_image() {
   docker buildx prune -af || true
@@ -86,6 +92,11 @@ if timeout "${probe_minutes}m" docker buildx build "${cache_from[@]}" \
     --cache-to "type=registry,ref=$cache_image:centos-final,mode=min,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
     -t tdesktop:centos_env --load -f "$generated" .; then
   echo "=== Final image ready from cache/final assembly; stage loop skipped ==="
+  if docker buildx imagetools inspect "$cache_image:centos-final" >/dev/null 2>&1; then
+    echo "GHCR centos-final manifest verified"
+  else
+    echo "WARNING: GHCR centos-final export not verified; legacy cache must be kept" >&2
+  fi
   finish_image
   exit 0
 fi
@@ -105,4 +116,9 @@ docker buildx build "${cache_from[@]}" \
   --cache-from "type=registry,ref=$cache_image:centos-final" \
   --cache-to "type=registry,ref=$cache_image:centos-final,mode=min,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
   -t tdesktop:centos_env --load -f "$generated" .
+if docker buildx imagetools inspect "$cache_image:centos-final" >/dev/null 2>&1; then
+  echo "GHCR centos-final manifest verified"
+else
+  echo "WARNING: GHCR centos-final export not verified; legacy cache must be kept" >&2
+fi
 finish_image

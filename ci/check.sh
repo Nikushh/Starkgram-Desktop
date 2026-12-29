@@ -11,6 +11,8 @@ bash -n "$ROOT/ci/run-sliced.sh"
 bash -n "$ROOT/ci/prepare-linux-image.sh"
 bash -n "$ROOT/ci/prune-checkpoints.sh"
 bash -n "$ROOT/ci/linux-out-checkpoint.sh"
+bash -n "$ROOT/ci/adopt-legacy-linux-out.sh"
+bash -n "$ROOT/ci/prune-legacy-linux-cache.sh"
 # Per-platform job graph: build-<platform> must need only its own
 # prepare-<platform> (a matrix needs would wait for both platforms);
 # release needs both build jobs but publishes whichever succeeded.
@@ -28,15 +30,30 @@ grep -q 'starkgram3-out-' "$ROOT/ci/build-desktop-workflow.yml"
 # Cache transition guards: legacy GHA blob is import-only, exports go to
 # GHCR registry cache; a type=gha export would re-evict Windows.
 grep -q -- '--cache-from "type=gha,scope=starkgram-centos-env"' "$ROOT/ci/prepare-linux-image.sh"
+# Run #16: runtime env is invisible to run: steps and v2 renamed the
+# URL var; both must stay handled or legacy import silently disables.
+grep -q 'ACTIONS_RESULTS_URL' "$ROOT/ci/prepare-linux-image.sh"
+grep -q 'crazy-max/ghaction-github-runtime' "$ROOT/ci/build-desktop-workflow.yml"
 if grep -q -- '--cache-to "type=gha' "$ROOT/ci/prepare-linux-image.sh"; then
   echo "prepare-linux-image.sh must never export to type=gha"; exit 1
 fi
 grep -q 'centos-final' "$ROOT/ci/prepare-linux-image.sh"
-# Cache separation: Linux must use ZERO Actions cache (GHCR only), so the
-# 10GB quota is Windows-only. No Linux cache step may remain.
+# Cache separation: Linux must SAVE zero Actions cache (GHCR only), so
+# the 10GB quota is Windows-only. The one legacy out/ RESTORE is the
+# run-#13 transition adoption; it must stay restore-only with the
+# starkgram3-out-linux- prefix and the adopt step forcing rebuilds.
 if grep -qE 'Checkpoint libraries cache \(Linux|Restore libraries checkpoint \(Linux\)|Checkpoint app out/ cache \(linux' "$ROOT/ci/build-desktop-workflow.yml"; then
-  echo "Linux Actions cache step remains; Linux cache belongs in GHCR"; exit 1
+  echo "Linux Actions cache save step remains; Linux cache belongs in GHCR"; exit 1
 fi
+grep -q 'Restore legacy Linux out/ checkpoint (Actions cache, transition)' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q 'starkgram3-out-linux-' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q 'adopt-legacy-linux-out.sh' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q 'prune-legacy-linux-cache.sh duplicate-out' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q 'prune-legacy-linux-cache.sh buildkit' "$ROOT/ci/build-desktop-workflow.yml"
+grep -q 'prune-legacy-linux-cache.sh out' "$ROOT/ci/build-desktop-workflow.yml"
+# Legacy prune must verify the GHCR replacement manifest first.
+grep -q 'imagetools inspect "$cache_image:centos-final"' "$ROOT/ci/prune-legacy-linux-cache.sh"
+grep -q 'imagetools inspect "$cache_image:linux-out"' "$ROOT/ci/prune-legacy-linux-cache.sh"
 grep -q 'linux-out-checkpoint.sh save' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q 'linux-out-checkpoint.sh restore' "$ROOT/ci/build-desktop-workflow.yml"
 # Release publishes whichever platform succeeded, not only both.

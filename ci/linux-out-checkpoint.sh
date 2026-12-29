@@ -14,17 +14,20 @@ ref="$cache_image:linux-out"
 src="$RUNNER_TEMP/starkgram-desktop-src"
 tmp="$RUNNER_TEMP/linux-out-checkpoint"
 rm -rf "$tmp"; mkdir -p "$tmp"
+output() { [ -n "${GITHUB_OUTPUT:-}" ] && echo "$1" >> "$GITHUB_OUTPUT" || true; }
 if [ "$mode" = restore ]; then
-  docker pull "$ref" || { echo "No Linux out/ checkpoint in GHCR yet"; exit 0; }
+  docker pull "$ref" || { echo "No Linux out/ checkpoint in GHCR yet"; output "restored=false"; exit 0; }
   cid="$(docker create "$ref")" || exit 0
-  docker cp "$cid:/checkpoint.tar" "$tmp/checkpoint.tar" || { docker rm "$cid" >/dev/null; exit 0; }
+  docker cp "$cid:/checkpoint.tar" "$tmp/checkpoint.tar" || { docker rm "$cid" >/dev/null; output "restored=false"; exit 0; }
   docker rm "$cid" >/dev/null
-  tar -xf "$tmp/checkpoint.tar" -C "$tmp" out-hash || exit 0
+  tar -xf "$tmp/checkpoint.tar" -C "$tmp" out-hash || { output "restored=false"; exit 0; }
   if [ "$(cat "$tmp/out-hash")" != "${OUT_HASH:-}" ]; then
     echo "Linux out/ checkpoint hash mismatch (stale sources); ignoring"
+    output "restored=false"
     exit 0
   fi
   tar -xf "$tmp/checkpoint.tar" -C "$src" out
+  output "restored=true"
   echo "Linux out/ checkpoint restored from GHCR"
   du -sh "$src/out" 2>/dev/null || true
 elif [ "$mode" = save ]; then
@@ -33,7 +36,13 @@ elif [ "$mode" = save ]; then
   tar -cf "$tmp/checkpoint.tar" -C "$tmp" out-hash -C "$src" out
   printf 'FROM scratch\nCOPY checkpoint.tar /checkpoint.tar\n' > "$tmp/Dockerfile"
   docker build -t "$ref" "$tmp" && docker push "$ref"
-  echo "Linux out/ checkpoint saved to GHCR ($ref)"
+  if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+    output "saved=true"
+    echo "Linux out/ checkpoint saved to GHCR and manifest verified ($ref)"
+  else
+    output "saved=false"
+    echo "WARNING: GHCR linux-out push not verified; legacy cache must be kept" >&2
+  fi
 else
   echo "unknown mode $mode" >&2; exit 1
 fi
