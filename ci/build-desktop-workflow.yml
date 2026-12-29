@@ -3,7 +3,9 @@ name: Starkgram Desktop
 # everything on timeout/failure):
 #  prepare job: libraries only (Windows win.bat / Linux centos_env image),
 #    saved to cache BEFORE any app compile, in 90m slices (Windows) / 150m slices (Linux image,
-#    checkpointed per library stage in ci/prepare-linux-image.sh) with a
+#    checkpointed per library stage in ci/prepare-linux-image.sh; the
+#    legacy run-#13 GHA blob is imported read-only there and re-exported
+#    to GHCR, never exported to type=gha again) with a
 #    cache checkpoint after each slice. Its own 355m budget. Short slices
 #    bound work lost to timeout/failure/cancel to one slice/one library.
 #  build job: restores libraries + previous out/ checkpoint, compiles the
@@ -12,6 +14,9 @@ name: Starkgram Desktop
 #    workflow resumes from the checkpoint instead of zero.
 #  Cache keys are starkgram3-{libs,out}-<platform>-... with restore-keys
 #    falling back to legacy starkgram2-/starkgram- archives (run #8 saves).
+#    Libs keys hash only upstream.json and restore-keys match the
+#    starkgram3-libs-<platform>- prefix, so workflow/script edits and
+#    slice-length changes never invalidate a saved checkpoint.
 #    Old starkgram3 checkpoints are pruned to the newest 1 per group and
 #    legacy archives are deleted after the first successful new save, so
 #    the repo stays under the 10GB cache quota instead of evicting the

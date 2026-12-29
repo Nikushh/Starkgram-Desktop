@@ -13,4 +13,11 @@ bash -n "$ROOT/ci/prune-checkpoints.sh"
 grep -q 'prepare:' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q 'starkgram3-libs-' "$ROOT/ci/build-desktop-workflow.yml"
 grep -q 'starkgram3-out-' "$ROOT/ci/build-desktop-workflow.yml"
+# Cache transition guards: legacy GHA blob is import-only, exports go to
+# GHCR registry cache; a type=gha export would re-evict Windows.
+grep -q -- '--cache-from "type=gha,scope=starkgram-centos-env"' "$ROOT/ci/prepare-linux-image.sh"
+if grep -q -- '--cache-to "type=gha' "$ROOT/ci/prepare-linux-image.sh"; then
+  echo "prepare-linux-image.sh must never export to type=gha"; exit 1
+fi
+grep -q 'centos-final' "$ROOT/ci/prepare-linux-image.sh"
 echo "Starkgram Desktop scaffold checks passed"

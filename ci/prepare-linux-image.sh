@@ -12,13 +12,29 @@
 # loses at most the one library in flight, and the next slice/run imports
 # every finished stage and skips it. Tags must be per-stage: builds
 # sharing one cache ref overwrite each other's cache index.
-# Registry cache, NOT type=gha: the finished image layers alone exported
-# a 9.2GB blob into the repo's shared 10GB Actions cache (2026-12-29),
-# evicting the 2.6GB Windows libraries checkpoint. GHCR storage does not
-# count against the Actions cache quota, so Linux layers can never evict
-# Windows checkpoints again. mode=min per target is enough (the target
-# image layers are exported; dependency stages have their own tags) and
-# registry blobs are deduplicated by digest across tags.
+# Registry cache for every EXPORT, never type=gha: the finished image
+# layers alone exported a 9.2GB blob into the repo's shared 10GB Actions
+# cache (2026-12-29), evicting the 2.6GB Windows libraries checkpoint.
+# GHCR storage does not count against the Actions cache quota, so Linux
+# layers can never evict Windows checkpoints again. mode=min per target
+# is enough (the target image layers are exported; dependency stages
+# have their own tags) and registry blobs are deduplicated by digest
+# across tags.
+#
+# Transition import (read-only): run #13 exported that 9.2GB blob with
+# --cache-to type=gha,scope=starkgram-centos-env,mode=min. Importing it
+# as an extra --cache-from (NEVER a --cache-to) lets the next build
+# reuse the finished final-image layers and re-export them to GHCR
+# instead of recompiling for hours. Caveat that shapes the flow below:
+# mode=min exported only final-image layers (builder + COPY --link of
+# each library's install tree), NOT the intermediate library-stage
+# compile records. Building each stage target first would therefore
+# recompile library stages whose records were never exported, even
+# though the finished image is cached. So we first try the final
+# assembly (bounded): on a cache hit it loads + checkpoints to GHCR
+# centos-final and we skip the stage loop; on a miss/timeout we fall
+# through to per-stage checkpointing, reusing whatever the attempt
+# already built in the local builder cache of this job.
 set -euo pipefail
 cd "$RUNNER_TEMP/starkgram-desktop-src"
 git submodule update --init --recursive
@@ -43,6 +59,37 @@ cache_from=()
 if [ -d "$RUNNER_TEMP/docker-cache" ] && [ -n "$(ls -A "$RUNNER_TEMP/docker-cache" 2>/dev/null)" ]; then
   cache_from+=(--cache-from "type=local,src=$RUNNER_TEMP/docker-cache")
 fi
+# Legacy GHA cache from run #13: import only, never export (see header).
+# Multiple --cache-from flags are cumulative in buildx; order is not a
+# priority, BuildKit queries every source. type=gha needs the Actions
+# cache env, present on hosted runners; skip it anywhere else.
+if [ -n "${ACTIONS_CACHE_URL:-}" ] && [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
+  cache_from+=(--cache-from "type=gha,scope=starkgram-centos-env")
+  echo "Legacy GHA cache import enabled (scope=starkgram-centos-env, read-only)"
+fi
+finish_image() {
+  docker buildx prune -af || true
+  rm -rf "$RUNNER_TEMP/docker-cache" "$RUNNER_TEMP/docker-cache-new"
+  docker system df || true
+  df -h / "$RUNNER_TEMP" || df -h
+}
+# Transition fast path: final assembly first, bounded so a cold miss
+# still leaves slice time for per-stage checkpointing below. A hit on
+# the legacy GHA blob (or on GHCR centos-final from a previous run)
+# loads the finished image and re-exports it to GHCR; no library
+# recompiles. 100m leaves 50m of the 150m slice for the stage loop,
+# and slice 2 resumes stage checkpointing from GHCR tags.
+probe_minutes="${STARKGRAM_FINAL_CACHE_PROBE_MINUTES:-100}"
+echo "=== Final image first (cache probe, max ${probe_minutes}m) ==="
+if timeout "${probe_minutes}m" docker buildx build "${cache_from[@]}" \
+    --cache-from "type=registry,ref=$cache_image:centos-final" \
+    --cache-to "type=registry,ref=$cache_image:centos-final,mode=min,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
+    -t tdesktop:centos_env --load -f "$generated" .; then
+  echo "=== Final image ready from cache/final assembly; stage loop skipped ==="
+  finish_image
+  exit 0
+fi
+echo "=== Final-first attempt did not finish; per-stage checkpointing ==="
 for stage in "${stages[@]}"; do
   # Import this stage's own checkpoint (hit = skip) plus every earlier
   # stage it may depend on; later stages are not needed yet.
@@ -58,7 +105,4 @@ docker buildx build "${cache_from[@]}" \
   --cache-from "type=registry,ref=$cache_image:centos-final" \
   --cache-to "type=registry,ref=$cache_image:centos-final,mode=min,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
   -t tdesktop:centos_env --load -f "$generated" .
-docker buildx prune -af || true
-rm -rf "$RUNNER_TEMP/docker-cache" "$RUNNER_TEMP/docker-cache-new"
-docker system df || true
-df -h / "$RUNNER_TEMP" || df -h
+finish_image
