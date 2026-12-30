@@ -29,7 +29,7 @@ index abd9d07f9..c67ca05ac 100644
      git checkout FETCH_HEAD
      git apply ../patches/wallet-engine.patch
 +win:
-+    powershell -NoProfile -Command "Get-ChildItem -Recurse -Filter Cargo.toml | ForEach-Object { (Get-Content $_.FullName) -replace '=1\\.0\\.229','1.0' | Set-Content $_.FullName }"
++    powershell -NoProfile -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAC0AUgBlAGMAdQByAHMAZQAgAC0ARgBpAGwAdABlAHIAIABDAGEAcgBnAG8ALgB0AG8AbQBsACAAfAAgAEYAbwByAEUAYQBjAGgALQBPAGIAagBlAGMAdAAgAHsAIAAoAEcAZQB0AC0AQwBvAG4AdABlAG4AdAAgACQAXwAuAEYAdQBsAGwATgBhAG0AZQApACAALQByAGUAcABsAGEAYwBlACAAJwA9ADEAXAAuADAAXAAuADIAMgA5ACcALAAnADEALgAwACcAIAB8ACAAUwBlAHQALQBDAG8AbgB0AGUAbgB0ACAAJABfAC4ARgB1AGwAbABOAGEAbQBlACAAfQA=
 +mac:
 +    find . -name Cargo.toml -exec sed -i '' 's/=1\\.0\\.229/1.0/g' {} +
  """)
