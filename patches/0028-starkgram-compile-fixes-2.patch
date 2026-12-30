@@ -1,0 +1,241 @@
+diff --git a/Telegram/CMakeLists.txt b/Telegram/CMakeLists.txt
+index 610463f..9b53928 100644
+--- a/Telegram/CMakeLists.txt
++++ b/Telegram/CMakeLists.txt
+@@ -156,6 +156,7 @@ set(starkgram_files
+         starkgram/starkgram.h
+         starkgram/starkgram_settings.cpp
+         starkgram/starkgram_settings.h
++        starkgram/starkgram_ui_settings.h
+         starkgram/starkgram_lang.cpp
+         starkgram/starkgram_lang.h
+         starkgram/starkgram_infra.cpp
+diff --git a/Telegram/SourceFiles/data/components/ephemeral_messages.cpp b/Telegram/SourceFiles/data/components/ephemeral_messages.cpp
+index da9c2c5..9d57e78 100644
+--- a/Telegram/SourceFiles/data/components/ephemeral_messages.cpp
++++ b/Telegram/SourceFiles/data/components/ephemeral_messages.cpp
+@@ -403,7 +403,7 @@ HistoryItem *EphemeralMessages::applyNew(const MTPDephemeralMessage &data) {
+ 				| (data.is_invert_media()
+ 					? MessageFlag::InvertMedia
+ 					: MessageFlag())
+-				| (data.is_starkgramNoforwards()
++				| (data.is_ayuNoforwards()
+ 					? MessageFlag::StarkgramNoForwards
+ 					: MessageFlag())
+ 				| (fromId ? MessageFlag::HasFromId : MessageFlag())
+diff --git a/Telegram/SourceFiles/data/data_session.cpp b/Telegram/SourceFiles/data/data_session.cpp
+index 0e2a305..36fd298 100644
+--- a/Telegram/SourceFiles/data/data_session.cpp
++++ b/Telegram/SourceFiles/data/data_session.cpp
+@@ -1065,7 +1065,7 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
+ 				? Flag::CallNotEmpty
+ 				: Flag())
+ 			| (data.is_noforwards() ? Flag::NoForwards : Flag())
+-			| (data.is_starkgramNoforwards() ? Flag::StarkgramNoForwards : Flag());
++			| (data.is_ayuNoforwards() ? Flag::StarkgramNoForwards : Flag());
+ 		chat->setFlags((chat->flags() & ~flagsMask) | flagsSet);
+ 		chat->count = data.vparticipants_count().v;
+ 
+@@ -1237,7 +1237,7 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
+ 					| (inNews ? Flag::InNews : Flag()))
+ 				: Flag())
+ 			| (data.is_noforwards() ? Flag::NoForwards : Flag())
+-			| (data.is_starkgramNoforwards() ? Flag::StarkgramNoForwards : Flag())
++			| (data.is_ayuNoforwards() ? Flag::StarkgramNoForwards : Flag())
+ 			| (data.is_join_to_send() ? Flag::JoinToWrite : Flag())
+ 			| (data.is_join_request() ? Flag::RequestToJoin : Flag())
+ 			| ((data.is_forum() && data.is_megagroup())
+@@ -3140,7 +3140,7 @@ bool Session::updateExistingMessage(const MTPDmessage &data) {
+ 		const auto id = existing->id;
+ 		const auto delay = StarkgramSettings::getInstance()
+ 			.selfDestructSeconds() * 1000;
+-		QTimer::singleShot(delay, &session(), [=] {
++		base::call_delayed(delay, &session(), [=] {
+ 			history->session().data().histories().deleteMessages(
+ 				history,
+ 				QVector<MTPint>{ MTP_int(id.bare) },
+diff --git a/Telegram/SourceFiles/history/history_item.cpp b/Telegram/SourceFiles/history/history_item.cpp
+index b94a93a..89fd891 100644
+--- a/Telegram/SourceFiles/history/history_item.cpp
++++ b/Telegram/SourceFiles/history/history_item.cpp
+@@ -2915,7 +2915,7 @@ void HistoryItem::applySentMessage(const MTPDmessage &data) {
+ 	} else {
+ 		_flags &= ~MessageFlag::InvertMedia;
+ 	}
+-	if (data.is_starkgramNoforwards()) {
++	if (data.is_ayuNoforwards()) {
+ 		_flags |= MessageFlag::StarkgramNoForwards;
+ 	} else {
+ 		_flags &= ~MessageFlag::StarkgramNoForwards;
+diff --git a/Telegram/SourceFiles/intro/intro_step.cpp b/Telegram/SourceFiles/intro/intro_step.cpp
+index f76f80f..bcb6c2b 100644
+--- a/Telegram/SourceFiles/intro/intro_step.cpp
++++ b/Telegram/SourceFiles/intro/intro_step.cpp
+@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ #include "ui/text/text_utilities.h"
+ #include "ui/widgets/labels.h"
+ #include "ui/wrap/fade_wrap.h"
++#include "ui/painter.h"
+ #include "ui/ui_utility.h"
+ #include "window/window_controller.h"
+ 
+@@ -292,17 +293,6 @@ void Step::hideEvent(QHideEvent *e) {
+ 	Ui::RpWidget::hideEvent(e);
+ }
+ 
+-bool Step::event(QEvent *e) {
+-	if (e->type() == QEvent::WindowStateChange) {
+-		if (window()->windowState() & Qt::WindowMinimized) {
+-			_starkIntroAnimation.stop();
+-		} else {
+-			update(starkEmblemRect());
+-		}
+-	}
+-	return Ui::RpWidget::event(e);
+-}
+-
+ QRect Step::starkEmblemRect() const {
+ 	const auto radius = hasCover()
+ 		? (st::introCoverIcon.height() / 2.)
+diff --git a/Telegram/SourceFiles/intro/intro_step.h b/Telegram/SourceFiles/intro/intro_step.h
+index a754a37..83b2d44 100644
+--- a/Telegram/SourceFiles/intro/intro_step.h
++++ b/Telegram/SourceFiles/intro/intro_step.h
+@@ -111,7 +111,6 @@ protected:
+ 	void resizeEvent(QResizeEvent *e) override;
+ 	void showEvent(QShowEvent *e) override;
+ 	void hideEvent(QHideEvent *e) override;
+-	bool event(QEvent *e) override;
+ 
+ 	void setTitleText(rpl::producer<QString> titleText);
+ 	void setDescriptionText(v::text::data &&descriptionText);
+diff --git a/Telegram/SourceFiles/starkgram/starkgram.cpp b/Telegram/SourceFiles/starkgram/starkgram.cpp
+index e2c7457..592cf5d 100644
+--- a/Telegram/SourceFiles/starkgram/starkgram.cpp
++++ b/Telegram/SourceFiles/starkgram/starkgram.cpp
+@@ -31,9 +31,9 @@ extern "C" {
+ #include <QJsonObject>
+ #include <QListWidget>
+ #include <QMessageBox>
+-#include <QNetworkAccessManager>
+-#include <QNetworkReply>
+-#include <QNetworkRequest>
++#include <QtNetwork/QNetworkAccessManager>
++#include <QtNetwork/QNetworkReply>
++#include <QtNetwork/QNetworkRequest>
+ #include <QSettings>
+ #include <QUrl>
+ #include <QVBoxLayout>
+diff --git a/Telegram/SourceFiles/starkgram/starkgram_ui_settings.h b/Telegram/SourceFiles/starkgram/starkgram_ui_settings.h
+new file mode 100644
+index 0000000..92d8730
+--- /dev/null
++++ b/Telegram/SourceFiles/starkgram/starkgram_ui_settings.h
+@@ -0,0 +1,10 @@
++// Starkgram Desktop: UI settings shim.
++//
++// The implementation lives in the AyuGram lib_ui submodule as
++// ayu/ayu_ui_settings.h (class AyuUiSettings); submodules are not renamed,
++// so expose it under the Starkgram name here.
++#pragma once
++
++#include "ayu/ayu_ui_settings.h"
++
++using StarkgramUiSettings = AyuUiSettings;
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+index 4e5580c..1a5a43d 100644
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_appearance.cpp
+@@ -258,7 +258,7 @@ void BuildAppearance(SectionBuilder &builder, StarkgramSectionBuilder &starkgram
+ 		.title = rpl::single(Starkgram::Tr(u"font_title"_q)),
+ 		.st = &st::settingsButtonNoIcon,
+ 		.onClick = [=] {
+-			Starkgram::ShowFontConfig(controller->widget());
++			Starkgram::ShowFontConfig(controller->widget().get());
+ 		},
+ 	});
+ 	builder.addButton({
+@@ -266,7 +266,7 @@ void BuildAppearance(SectionBuilder &builder, StarkgramSectionBuilder &starkgram
+ 		.title = rpl::single(Starkgram::Tr(u"glass_chats"_q)),
+ 		.st = &st::settingsButtonNoIcon,
+ 		.onClick = [=] {
+-			Starkgram::ShowGlassBubblesConfig(controller->widget());
++			Starkgram::ShowGlassBubblesConfig(controller->widget().get());
+ 		},
+ 	});
+ 	builder.addButton({
+@@ -274,7 +274,7 @@ void BuildAppearance(SectionBuilder &builder, StarkgramSectionBuilder &starkgram
+ 		.title = rpl::single(Starkgram::Tr(u"badge_title"_q)),
+ 		.st = &st::settingsButtonNoIcon,
+ 		.onClick = [=] {
+-			Starkgram::ShowBadgeConfig(controller->widget());
++			Starkgram::ShowBadgeConfig(controller->widget().get());
+ 		},
+ 	});
+ 	builder.addButton({
+diff --git a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+index 3c869de..d03ca77 100644
+--- a/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
++++ b/Telegram/SourceFiles/starkgram/ui/settings/settings_chats.cpp
+@@ -19,6 +19,8 @@
+ #include "ui/wrap/vertical_layout.h"
+ #include "boxes/translate_box.h"
+ #include "core/application.h"
++#include "core/core_settings.h"
++#include "ui/widgets/fields/input_field.h"
+ #include "data/data_session.h"
+ #include "main/main_session.h"
+ #include "spellcheck/spellcheck_types.h"
+@@ -62,7 +64,7 @@ void BuildLeadgramOrder(
+ 		.st = &st::settingsButtonNoIcon,
+ 		.onClick = [=] {
+ 			Starkgram::ShowDeletedMessagesConfig(
+-				controller->widget());
++				controller->widget().get());
+ 		},
+ 	});
+ 	starkgram.addSettingToggle({
+@@ -77,7 +79,7 @@ void BuildLeadgramOrder(
+ 		.title = rpl::single(Starkgram::Tr(u"configure_edits"_q)),
+ 		.st = &st::settingsButtonNoIcon,
+ 		.onClick = [=] {
+-			Starkgram::ShowEditHistoryConfig(controller->widget());
++			Starkgram::ShowEditHistoryConfig(controller->widget().get());
+ 		},
+ 	});
+ 	starkgram.addSettingToggle({
+@@ -112,7 +114,7 @@ void BuildLeadgramOrder(
+ 		.id = u"starkgram/translationService"_q,
+ 		.title = rpl::single(Starkgram::Tr(u"translation_service"_q)),
+ 		.st = &st::starkgramSettingsButtonNoIcon,
+-		.onClick = [=] { Starkgram::ShowTranslationServiceConfig(controller->widget()); },
++		.onClick = [=] { Starkgram::ShowTranslationServiceConfig(controller->widget().get()); },
+ 	});
+ 	builder.addButton({
+ 		.id = u"starkgram/translationLanguage"_q,
+@@ -181,7 +183,7 @@ void BuildLeadgramOrder(
+ 		.title = rpl::single(Starkgram::Tr(u"customize_menu"_q)),
+ 		.st = &st::settingsButtonNoIcon,
+ 		.onClick = [=] {
+-			Starkgram::ShowMenuCustomization(controller->widget());
++			Starkgram::ShowMenuCustomization(controller->widget().get());
+ 		},
+ 	});
+ 	starkgram.addSettingToggle({
+@@ -196,14 +198,14 @@ void BuildLeadgramOrder(
+ 		.title = rpl::single(Starkgram::Tr(u"streaks"_q)),
+ 		.st = &st::settingsButtonNoIcon,
+ 		.onClick = [=] {
+-			Starkgram::ShowStreaks(controller->widget());
++			Starkgram::ShowStreaks(controller->widget().get());
+ 		},
+ 	});
+ 	builder.addButton({
+ 		.id = u"starkgram/selfDestruct"_q,
+ 		.title = rpl::single(Starkgram::Tr(u"self_destruct"_q)),
+ 		.st = &st::starkgramSettingsButtonNoIcon,
+-		.onClick = [=] { Starkgram::ShowSelfDestructConfig(controller->widget()); },
++		.onClick = [=] { Starkgram::ShowSelfDestructConfig(controller->widget().get()); },
+ 	});
+ 	starkgram.addSectionDivider();
+ }
