@@ -43,16 +43,66 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: Lookup Windows libraries checkpoint (no download)
-        id: winlibs
+      - name: Lookup Windows libraries checkpoint - qt (no download)
+        id: winlibs_qt
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-
+          path: |
+            ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/qt6_windows7
+          key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
-            starkgram3-libs-windows-
-            starkgram2-windows-
-            starkgram-windows-
+            starkgram3-libs-windows-qt-
+          lookup-only: true
+      - name: Lookup Windows libraries checkpoint - media (no download)
+        id: winlibs_media
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/win64/ffmpeg
+            ${{ runner.temp }}/Libraries/win64/tg_owt
+            ${{ runner.temp }}/Libraries/win64/tg_angle
+            ${{ runner.temp }}/Libraries/win64/libvpx
+            ${{ runner.temp }}/Libraries/win64/dav1d
+            ${{ runner.temp }}/Libraries/win64/libjxl
+            ${{ runner.temp }}/Libraries/win64/libheif
+            ${{ runner.temp }}/Libraries/win64/libavif
+            ${{ runner.temp }}/Libraries/win64/mozjpeg
+            ${{ runner.temp }}/Libraries/win64/libwebp
+            ${{ runner.temp }}/Libraries/win64/openh264
+            ${{ runner.temp }}/Libraries/win64/openal-soft
+            ${{ runner.temp }}/Libraries/win64/rnnoise
+            ${{ runner.temp }}/Libraries/win64/nv-codec-headers
+          key: starkgram3-libs-windows-media-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-media-
+          lookup-only: true
+      - name: Lookup Windows libraries checkpoint - core (no download)
+        id: winlibs_core
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/patches
+            ${{ runner.temp }}/Libraries/win64/patches
+            ${{ runner.temp }}/Libraries/win64/openssl3
+            ${{ runner.temp }}/Libraries/win64/opus
+            ${{ runner.temp }}/Libraries/win64/tlottie
+            ${{ runner.temp }}/Libraries/win64/breakpad
+            ${{ runner.temp }}/Libraries/win64/zlib
+            ${{ runner.temp }}/Libraries/win64/lzma
+            ${{ runner.temp }}/Libraries/win64/regex
+            ${{ runner.temp }}/Libraries/win64/liblcms2
+            ${{ runner.temp }}/Libraries/win64/gas-preprocessor
+            ${{ runner.temp }}/Libraries/win64/tinyasr
+            ${{ runner.temp }}/Libraries/win64/tinylid
+            ${{ runner.temp }}/Libraries/win64/tmath
+            ${{ runner.temp }}/Libraries/win64/tmarkdown
+            ${{ runner.temp }}/Libraries/win64/tde2e
+            ${{ runner.temp }}/Libraries/win64/wallet-engine
+            ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+          key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-core-
           lookup-only: true
       - name: Lookup Windows out/ checkpoint (no download)
         id: winout
@@ -77,11 +127,16 @@ jobs:
       - name: Require Windows libraries cache hit
         shell: pwsh
         run: |
-          Write-Host "Windows libs matched key: ${{ steps.winlibs.outputs.cache-matched-key }}"
+          Write-Host "Windows libs (qt) matched key: ${{ steps.winlibs_qt.outputs.cache-matched-key }}"
+          Write-Host "Windows libs (media) matched key: ${{ steps.winlibs_media.outputs.cache-matched-key }}"
+          Write-Host "Windows libs (core) matched key: ${{ steps.winlibs_core.outputs.cache-matched-key }}"
           Write-Host "Windows ThirdParty matched key: ${{ steps.wintp.outputs.cache-matched-key }}"
           Write-Host "Windows out matched key: ${{ steps.winout.outputs.cache-matched-key }}"
-          if (-not "${{ steps.winlibs.outputs.cache-matched-key }}") {
-            throw "CACHE MISS: no Windows libraries checkpoint matches starkgram3-libs-windows- restore-keys; refusing long cold prepare (set allow_cold_cache to bypass)"
+          # Libraries is split into 3 buckets (qt/media/core, see prepare-windows)
+          # so one bucket's eviction from the 10GB repo cache quota no longer
+          # wipes the whole prepare. Only refuse when ALL three are gone.
+          if (-not "${{ steps.winlibs_qt.outputs.cache-matched-key }}" -and -not "${{ steps.winlibs_media.outputs.cache-matched-key }}" -and -not "${{ steps.winlibs_core.outputs.cache-matched-key }}") {
+            throw "CACHE MISS: no Windows libraries checkpoint (qt/media/core) matches; refusing long cold prepare (set allow_cold_cache to bypass)"
           }
   prepare-windows:
     name: prepare-windows
@@ -197,15 +252,61 @@ jobs:
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
 
-      - name: Restore libraries checkpoint (Windows)
+      - name: Restore libraries checkpoint (Windows) - qt
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-
+          path: |
+            ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/qt6_windows7
+          key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
-            starkgram3-libs-windows-
-            starkgram2-windows-
-            starkgram-windows-
+            starkgram3-libs-windows-qt-
+      - name: Restore libraries checkpoint (Windows) - media
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/win64/ffmpeg
+            ${{ runner.temp }}/Libraries/win64/tg_owt
+            ${{ runner.temp }}/Libraries/win64/tg_angle
+            ${{ runner.temp }}/Libraries/win64/libvpx
+            ${{ runner.temp }}/Libraries/win64/dav1d
+            ${{ runner.temp }}/Libraries/win64/libjxl
+            ${{ runner.temp }}/Libraries/win64/libheif
+            ${{ runner.temp }}/Libraries/win64/libavif
+            ${{ runner.temp }}/Libraries/win64/mozjpeg
+            ${{ runner.temp }}/Libraries/win64/libwebp
+            ${{ runner.temp }}/Libraries/win64/openh264
+            ${{ runner.temp }}/Libraries/win64/openal-soft
+            ${{ runner.temp }}/Libraries/win64/rnnoise
+            ${{ runner.temp }}/Libraries/win64/nv-codec-headers
+          key: starkgram3-libs-windows-media-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-media-
+      - name: Restore libraries checkpoint (Windows) - core
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/patches
+            ${{ runner.temp }}/Libraries/win64/patches
+            ${{ runner.temp }}/Libraries/win64/openssl3
+            ${{ runner.temp }}/Libraries/win64/opus
+            ${{ runner.temp }}/Libraries/win64/tlottie
+            ${{ runner.temp }}/Libraries/win64/breakpad
+            ${{ runner.temp }}/Libraries/win64/zlib
+            ${{ runner.temp }}/Libraries/win64/lzma
+            ${{ runner.temp }}/Libraries/win64/regex
+            ${{ runner.temp }}/Libraries/win64/liblcms2
+            ${{ runner.temp }}/Libraries/win64/gas-preprocessor
+            ${{ runner.temp }}/Libraries/win64/tinyasr
+            ${{ runner.temp }}/Libraries/win64/tinylid
+            ${{ runner.temp }}/Libraries/win64/tmath
+            ${{ runner.temp }}/Libraries/win64/tmarkdown
+            ${{ runner.temp }}/Libraries/win64/tde2e
+            ${{ runner.temp }}/Libraries/win64/wallet-engine
+            ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+          key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-core-
       - name: Restore ThirdParty checkpoint (Windows)
         uses: actions/cache/restore@v4
         with:
@@ -234,13 +335,61 @@ jobs:
           # directory without a cache key, and prepare.py then prompts
           # (r)ebuild/(s)kip via msvcrt.getch(), hanging the whole slice.
           & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat silent'
-      - name: Checkpoint libraries cache (Windows)
+      - name: Checkpoint libraries cache (Windows) - qt
         if: always()
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
+          path: |
+            ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/qt6_windows7
+          key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
+      - name: Checkpoint libraries cache (Windows) - media
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/win64/ffmpeg
+            ${{ runner.temp }}/Libraries/win64/tg_owt
+            ${{ runner.temp }}/Libraries/win64/tg_angle
+            ${{ runner.temp }}/Libraries/win64/libvpx
+            ${{ runner.temp }}/Libraries/win64/dav1d
+            ${{ runner.temp }}/Libraries/win64/libjxl
+            ${{ runner.temp }}/Libraries/win64/libheif
+            ${{ runner.temp }}/Libraries/win64/libavif
+            ${{ runner.temp }}/Libraries/win64/mozjpeg
+            ${{ runner.temp }}/Libraries/win64/libwebp
+            ${{ runner.temp }}/Libraries/win64/openh264
+            ${{ runner.temp }}/Libraries/win64/openal-soft
+            ${{ runner.temp }}/Libraries/win64/rnnoise
+            ${{ runner.temp }}/Libraries/win64/nv-codec-headers
+          key: starkgram3-libs-windows-media-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
+      - name: Checkpoint libraries cache (Windows) - core
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/patches
+            ${{ runner.temp }}/Libraries/win64/patches
+            ${{ runner.temp }}/Libraries/win64/openssl3
+            ${{ runner.temp }}/Libraries/win64/opus
+            ${{ runner.temp }}/Libraries/win64/tlottie
+            ${{ runner.temp }}/Libraries/win64/breakpad
+            ${{ runner.temp }}/Libraries/win64/zlib
+            ${{ runner.temp }}/Libraries/win64/lzma
+            ${{ runner.temp }}/Libraries/win64/regex
+            ${{ runner.temp }}/Libraries/win64/liblcms2
+            ${{ runner.temp }}/Libraries/win64/gas-preprocessor
+            ${{ runner.temp }}/Libraries/win64/tinyasr
+            ${{ runner.temp }}/Libraries/win64/tinylid
+            ${{ runner.temp }}/Libraries/win64/tmath
+            ${{ runner.temp }}/Libraries/win64/tmarkdown
+            ${{ runner.temp }}/Libraries/win64/tde2e
+            ${{ runner.temp }}/Libraries/win64/wallet-engine
+            ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+          key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
       - name: Checkpoint ThirdParty cache (Windows)
         if: always()
         continue-on-error: true
@@ -367,15 +516,61 @@ jobs:
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
 
-      - name: Restore libraries checkpoint (Windows)
+      - name: Restore libraries checkpoint (Windows) - qt
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-
+          path: |
+            ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/qt6_windows7
+          key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
-            starkgram3-libs-windows-
-            starkgram2-windows-
-            starkgram-windows-
+            starkgram3-libs-windows-qt-
+      - name: Restore libraries checkpoint (Windows) - media
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/win64/ffmpeg
+            ${{ runner.temp }}/Libraries/win64/tg_owt
+            ${{ runner.temp }}/Libraries/win64/tg_angle
+            ${{ runner.temp }}/Libraries/win64/libvpx
+            ${{ runner.temp }}/Libraries/win64/dav1d
+            ${{ runner.temp }}/Libraries/win64/libjxl
+            ${{ runner.temp }}/Libraries/win64/libheif
+            ${{ runner.temp }}/Libraries/win64/libavif
+            ${{ runner.temp }}/Libraries/win64/mozjpeg
+            ${{ runner.temp }}/Libraries/win64/libwebp
+            ${{ runner.temp }}/Libraries/win64/openh264
+            ${{ runner.temp }}/Libraries/win64/openal-soft
+            ${{ runner.temp }}/Libraries/win64/rnnoise
+            ${{ runner.temp }}/Libraries/win64/nv-codec-headers
+          key: starkgram3-libs-windows-media-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-media-
+      - name: Restore libraries checkpoint (Windows) - core
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/patches
+            ${{ runner.temp }}/Libraries/win64/patches
+            ${{ runner.temp }}/Libraries/win64/openssl3
+            ${{ runner.temp }}/Libraries/win64/opus
+            ${{ runner.temp }}/Libraries/win64/tlottie
+            ${{ runner.temp }}/Libraries/win64/breakpad
+            ${{ runner.temp }}/Libraries/win64/zlib
+            ${{ runner.temp }}/Libraries/win64/lzma
+            ${{ runner.temp }}/Libraries/win64/regex
+            ${{ runner.temp }}/Libraries/win64/liblcms2
+            ${{ runner.temp }}/Libraries/win64/gas-preprocessor
+            ${{ runner.temp }}/Libraries/win64/tinyasr
+            ${{ runner.temp }}/Libraries/win64/tinylid
+            ${{ runner.temp }}/Libraries/win64/tmath
+            ${{ runner.temp }}/Libraries/win64/tmarkdown
+            ${{ runner.temp }}/Libraries/win64/tde2e
+            ${{ runner.temp }}/Libraries/win64/wallet-engine
+            ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+          key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-core-
       - name: Restore ThirdParty checkpoint (Windows)
         uses: actions/cache/restore@v4
         with:
@@ -404,13 +599,61 @@ jobs:
           # directory without a cache key, and prepare.py then prompts
           # (r)ebuild/(s)kip via msvcrt.getch(), hanging the whole slice.
           & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat silent'
-      - name: Checkpoint libraries cache (Windows)
+      - name: Checkpoint libraries cache (Windows) - qt
         if: always()
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
+          path: |
+            ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/qt6_windows7
+          key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
+      - name: Checkpoint libraries cache (Windows) - media
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/win64/ffmpeg
+            ${{ runner.temp }}/Libraries/win64/tg_owt
+            ${{ runner.temp }}/Libraries/win64/tg_angle
+            ${{ runner.temp }}/Libraries/win64/libvpx
+            ${{ runner.temp }}/Libraries/win64/dav1d
+            ${{ runner.temp }}/Libraries/win64/libjxl
+            ${{ runner.temp }}/Libraries/win64/libheif
+            ${{ runner.temp }}/Libraries/win64/libavif
+            ${{ runner.temp }}/Libraries/win64/mozjpeg
+            ${{ runner.temp }}/Libraries/win64/libwebp
+            ${{ runner.temp }}/Libraries/win64/openh264
+            ${{ runner.temp }}/Libraries/win64/openal-soft
+            ${{ runner.temp }}/Libraries/win64/rnnoise
+            ${{ runner.temp }}/Libraries/win64/nv-codec-headers
+          key: starkgram3-libs-windows-media-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
+      - name: Checkpoint libraries cache (Windows) - core
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/patches
+            ${{ runner.temp }}/Libraries/win64/patches
+            ${{ runner.temp }}/Libraries/win64/openssl3
+            ${{ runner.temp }}/Libraries/win64/opus
+            ${{ runner.temp }}/Libraries/win64/tlottie
+            ${{ runner.temp }}/Libraries/win64/breakpad
+            ${{ runner.temp }}/Libraries/win64/zlib
+            ${{ runner.temp }}/Libraries/win64/lzma
+            ${{ runner.temp }}/Libraries/win64/regex
+            ${{ runner.temp }}/Libraries/win64/liblcms2
+            ${{ runner.temp }}/Libraries/win64/gas-preprocessor
+            ${{ runner.temp }}/Libraries/win64/tinyasr
+            ${{ runner.temp }}/Libraries/win64/tinylid
+            ${{ runner.temp }}/Libraries/win64/tmath
+            ${{ runner.temp }}/Libraries/win64/tmarkdown
+            ${{ runner.temp }}/Libraries/win64/tde2e
+            ${{ runner.temp }}/Libraries/win64/wallet-engine
+            ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+          key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
       - name: Checkpoint ThirdParty cache (Windows)
         if: always()
         continue-on-error: true
@@ -542,15 +785,61 @@ jobs:
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
 
-      - name: Restore libraries checkpoint (Windows)
+      - name: Restore libraries checkpoint (Windows) - qt
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-
+          path: |
+            ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/qt6_windows7
+          key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
-            starkgram3-libs-windows-
-            starkgram2-windows-
-            starkgram-windows-
+            starkgram3-libs-windows-qt-
+      - name: Restore libraries checkpoint (Windows) - media
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/win64/ffmpeg
+            ${{ runner.temp }}/Libraries/win64/tg_owt
+            ${{ runner.temp }}/Libraries/win64/tg_angle
+            ${{ runner.temp }}/Libraries/win64/libvpx
+            ${{ runner.temp }}/Libraries/win64/dav1d
+            ${{ runner.temp }}/Libraries/win64/libjxl
+            ${{ runner.temp }}/Libraries/win64/libheif
+            ${{ runner.temp }}/Libraries/win64/libavif
+            ${{ runner.temp }}/Libraries/win64/mozjpeg
+            ${{ runner.temp }}/Libraries/win64/libwebp
+            ${{ runner.temp }}/Libraries/win64/openh264
+            ${{ runner.temp }}/Libraries/win64/openal-soft
+            ${{ runner.temp }}/Libraries/win64/rnnoise
+            ${{ runner.temp }}/Libraries/win64/nv-codec-headers
+          key: starkgram3-libs-windows-media-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-media-
+      - name: Restore libraries checkpoint (Windows) - core
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/patches
+            ${{ runner.temp }}/Libraries/win64/patches
+            ${{ runner.temp }}/Libraries/win64/openssl3
+            ${{ runner.temp }}/Libraries/win64/opus
+            ${{ runner.temp }}/Libraries/win64/tlottie
+            ${{ runner.temp }}/Libraries/win64/breakpad
+            ${{ runner.temp }}/Libraries/win64/zlib
+            ${{ runner.temp }}/Libraries/win64/lzma
+            ${{ runner.temp }}/Libraries/win64/regex
+            ${{ runner.temp }}/Libraries/win64/liblcms2
+            ${{ runner.temp }}/Libraries/win64/gas-preprocessor
+            ${{ runner.temp }}/Libraries/win64/tinyasr
+            ${{ runner.temp }}/Libraries/win64/tinylid
+            ${{ runner.temp }}/Libraries/win64/tmath
+            ${{ runner.temp }}/Libraries/win64/tmarkdown
+            ${{ runner.temp }}/Libraries/win64/tde2e
+            ${{ runner.temp }}/Libraries/win64/wallet-engine
+            ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+          key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-core-
       - name: Restore ThirdParty checkpoint (Windows)
         uses: actions/cache/restore@v4
         with:
@@ -751,15 +1040,61 @@ jobs:
             if ($first -notmatch 'VC\\Tools\\MSVC\\') { throw "first $tool on PATH is not MSVC: $first" }
           }
 
-      - name: Restore libraries checkpoint (Windows)
+      - name: Restore libraries checkpoint (Windows) - qt
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/Libraries
-          key: starkgram3-libs-windows-${{ hashFiles('upstream.json') }}-
+          path: |
+            ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/qt6_windows7
+          key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
-            starkgram3-libs-windows-
-            starkgram2-windows-
-            starkgram-windows-
+            starkgram3-libs-windows-qt-
+      - name: Restore libraries checkpoint (Windows) - media
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/win64/ffmpeg
+            ${{ runner.temp }}/Libraries/win64/tg_owt
+            ${{ runner.temp }}/Libraries/win64/tg_angle
+            ${{ runner.temp }}/Libraries/win64/libvpx
+            ${{ runner.temp }}/Libraries/win64/dav1d
+            ${{ runner.temp }}/Libraries/win64/libjxl
+            ${{ runner.temp }}/Libraries/win64/libheif
+            ${{ runner.temp }}/Libraries/win64/libavif
+            ${{ runner.temp }}/Libraries/win64/mozjpeg
+            ${{ runner.temp }}/Libraries/win64/libwebp
+            ${{ runner.temp }}/Libraries/win64/openh264
+            ${{ runner.temp }}/Libraries/win64/openal-soft
+            ${{ runner.temp }}/Libraries/win64/rnnoise
+            ${{ runner.temp }}/Libraries/win64/nv-codec-headers
+          key: starkgram3-libs-windows-media-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-media-
+      - name: Restore libraries checkpoint (Windows) - core
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/Libraries/patches
+            ${{ runner.temp }}/Libraries/win64/patches
+            ${{ runner.temp }}/Libraries/win64/openssl3
+            ${{ runner.temp }}/Libraries/win64/opus
+            ${{ runner.temp }}/Libraries/win64/tlottie
+            ${{ runner.temp }}/Libraries/win64/breakpad
+            ${{ runner.temp }}/Libraries/win64/zlib
+            ${{ runner.temp }}/Libraries/win64/lzma
+            ${{ runner.temp }}/Libraries/win64/regex
+            ${{ runner.temp }}/Libraries/win64/liblcms2
+            ${{ runner.temp }}/Libraries/win64/gas-preprocessor
+            ${{ runner.temp }}/Libraries/win64/tinyasr
+            ${{ runner.temp }}/Libraries/win64/tinylid
+            ${{ runner.temp }}/Libraries/win64/tmath
+            ${{ runner.temp }}/Libraries/win64/tmarkdown
+            ${{ runner.temp }}/Libraries/win64/tde2e
+            ${{ runner.temp }}/Libraries/win64/wallet-engine
+            ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+          key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
+          restore-keys: |
+            starkgram3-libs-windows-core-
       - name: Restore ThirdParty checkpoint (Windows)
         uses: actions/cache/restore@v4
         with:

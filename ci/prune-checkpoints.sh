@@ -15,7 +15,7 @@ platform="${1:?platform required}"
 legacy="${2:-keep}"
 list() { gh cache list --limit 1000 --json id,key,createdAt 2>/dev/null || echo '[]'; }
 cache_json="$(list)"
-for group in "starkgram3-libs-$platform-" "starkgram3-thirdparty-$platform-" "starkgram3-out-$platform-"; do
+for group in "starkgram3-libs-$platform-qt-" "starkgram3-libs-$platform-media-" "starkgram3-libs-$platform-core-" "starkgram3-thirdparty-$platform-" "starkgram3-out-$platform-"; do
   printf '%s' "$cache_json" | jq -r --arg g "$group" \
     '[.[] | select(.key | startswith($g))] | sort_by([.createdAt, .id]) | reverse | .[1:][] | .id' \
   | while read -r id; do
