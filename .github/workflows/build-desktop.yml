@@ -1022,8 +1022,13 @@ jobs:
       - name: Build Windows app (300m slice)
         id: winbuild
         shell: pwsh
+        env:
+          # Run #25: 4 parallel cl.exe with the huge Telegram PCH exhausted
+          # runner RAM (C3859/C1076/C1060 on 508 files). Cap MSVC /MP
+          # processes; does not invalidate the out/ checkpoint.
+          CL_MPCount: '2'
         run: |
-          & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
+          & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram --parallel 2'
       - name: Prune debug symbols before checkpoint (Windows)
         if: always()
         shell: pwsh
@@ -1290,8 +1295,13 @@ jobs:
       - name: Build Windows app (300m slice)
         id: winbuild
         shell: pwsh
+        env:
+          # Run #25: 4 parallel cl.exe with the huge Telegram PCH exhausted
+          # runner RAM (C3859/C1076/C1060 on 508 files). Cap MSVC /MP
+          # processes; does not invalidate the out/ checkpoint.
+          CL_MPCount: '2'
         run: |
-          & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram'
+          & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'cmake --build out --config Release --target Telegram --parallel 2'
       - name: Prune debug symbols before checkpoint (Windows)
         if: always()
         shell: pwsh
