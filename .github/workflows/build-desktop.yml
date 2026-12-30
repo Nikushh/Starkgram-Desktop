@@ -49,6 +49,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/Qt-6.12.0
             ${{ runner.temp }}/Libraries/win64/qt6_windows7
           key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
@@ -100,6 +101,8 @@ jobs:
             ${{ runner.temp }}/Libraries/win64/tde2e
             ${{ runner.temp }}/Libraries/win64/wallet-engine
             ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+            ${{ runner.temp }}/Libraries/win64/local
+            ${{ runner.temp }}/Libraries/win64/cache_keys
           key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
           restore-keys: |
             starkgram3-libs-windows-core-
@@ -257,6 +260,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/Qt-6.12.0
             ${{ runner.temp }}/Libraries/win64/qt6_windows7
           key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
@@ -304,6 +308,8 @@ jobs:
             ${{ runner.temp }}/Libraries/win64/tde2e
             ${{ runner.temp }}/Libraries/win64/wallet-engine
             ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+            ${{ runner.temp }}/Libraries/win64/local
+            ${{ runner.temp }}/Libraries/win64/cache_keys
           key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
           restore-keys: |
             starkgram3-libs-windows-core-
@@ -314,6 +320,27 @@ jobs:
           key: starkgram3-thirdparty-windows-${{ hashFiles('upstream.json') }}-
           restore-keys: |
             starkgram3-thirdparty-windows-
+      - name: Guard against incomplete libraries checkpoint (Windows)
+        shell: pwsh
+        run: |
+          # Run #24 failure: qt bucket (7.05GB source tree) was evicted from
+          # the 10GB repo cache quota and the Qt install prefix Qt-6.12.0 /
+          # local / cache_keys were in no bucket at all, so build-windows
+          # configured without Qt. If a restored checkpoint is incomplete,
+          # drop the affected stage keys so prepare.py rebuilds those stages
+          # instead of skipping them into a broken tree.
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          $qtConfig = Get-ChildItem "$libs\Qt-6.12.0" -Recurse -Filter Qt6Config.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
+          Write-Host "Qt6Config.cmake: $($qtConfig.FullName)"
+          if (-not $qtConfig -and (Test-Path "$libs\cache_keys\qt_6.12.0")) {
+            Write-Host "Qt install prefix missing but qt stage key present: clearing key to force Qt rebuild"
+            Remove-Item "$libs\cache_keys\qt_6.12.0" -Force
+          }
+          if (-not (Test-Path "$libs\local") -and (Test-Path "$libs\cache_keys")) {
+            Write-Host "Libraries/win64/local missing: clearing all stage keys to force full prepare"
+            Get-ChildItem "$libs\cache_keys" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+          }
+          if (Test-Path $libs) { Get-ChildItem $libs -Directory | Select-Object -ExpandProperty Name }
       - name: Submodules (Windows)
         shell: pwsh
         run: |
@@ -335,6 +362,44 @@ jobs:
           # directory without a cache key, and prepare.py then prompts
           # (r)ebuild/(s)kip via msvcrt.getch(), hanging the whole slice.
           & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat silent'
+      - name: Trim libraries checkpoint before save (Windows)
+        if: always()
+        shell: pwsh
+        run: |
+          # Keep the three buckets + ThirdParty under the 10GB repo cache
+          # quota (run #24 saved 11.55GB total and GitHub evicted qt).
+          # The app build needs the Qt-6.12.0 install prefix, not the
+          # qt_6.12.0 source/build tree (7.05GB compressed): empty it but
+          # keep the directory, so prepare.py still skips the Qt stage via
+          # cache_keys; if the key or Qt-6.12.0 is ever missing the guard
+          # step above forces a Qt rebuild. .git dirs and debug symbols
+          # are likewise not needed to skip stages or to link the app.
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          if (Test-Path "$libs\qt_6.12.0") {
+            Get-ChildItem "$libs\qt_6.12.0" -Force -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if (Test-Path $libs) {
+            Get-ChildItem $libs -Directory -Recurse -Force -Filter .git -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            Get-ChildItem $libs -Recurse -File -Include *.pdb,*.ipdb,*.iobj -ErrorAction SilentlyContinue |
+              Remove-Item -Force -ErrorAction SilentlyContinue
+            foreach ($dir in Get-ChildItem $libs -Directory) {
+              $size = (Get-ChildItem $dir.FullName -Recurse -File -ErrorAction SilentlyContinue |
+                Measure-Object Length -Sum).Sum
+              Write-Host ("Libraries/win64/{0}: {1:N0} bytes" -f $dir.Name, $size)
+            }
+          }
+      - name: Verify Qt install prefix (Windows)
+        if: steps.prep.outputs.complete == 'true'
+        shell: pwsh
+        run: |
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          $qtConfig = Get-ChildItem "$libs\Qt-6.12.0" -Recurse -Filter Qt6Config.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $qtConfig) { throw "Qt6Config.cmake not found under $libs\Qt-6.12.0 after prepare" }
+          Write-Host "Qt6Config.cmake: $($qtConfig.FullName)"
+          if (-not (Test-Path "$libs\local")) { throw "Libraries/win64/local missing after prepare" }
+          if (-not (Test-Path "$libs\cache_keys\qt_6.12.0")) { throw "cache_keys/qt_6.12.0 missing after prepare" }
       - name: Checkpoint libraries cache (Windows) - qt
         if: always()
         continue-on-error: true
@@ -342,6 +407,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/Qt-6.12.0
             ${{ runner.temp }}/Libraries/win64/qt6_windows7
           key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
       - name: Checkpoint libraries cache (Windows) - media
@@ -389,6 +455,8 @@ jobs:
             ${{ runner.temp }}/Libraries/win64/tde2e
             ${{ runner.temp }}/Libraries/win64/wallet-engine
             ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+            ${{ runner.temp }}/Libraries/win64/local
+            ${{ runner.temp }}/Libraries/win64/cache_keys
           key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep1
       - name: Checkpoint ThirdParty cache (Windows)
         if: always()
@@ -521,6 +589,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/Qt-6.12.0
             ${{ runner.temp }}/Libraries/win64/qt6_windows7
           key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
@@ -568,6 +637,8 @@ jobs:
             ${{ runner.temp }}/Libraries/win64/tde2e
             ${{ runner.temp }}/Libraries/win64/wallet-engine
             ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+            ${{ runner.temp }}/Libraries/win64/local
+            ${{ runner.temp }}/Libraries/win64/cache_keys
           key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
           restore-keys: |
             starkgram3-libs-windows-core-
@@ -578,6 +649,27 @@ jobs:
           key: starkgram3-thirdparty-windows-${{ hashFiles('upstream.json') }}-
           restore-keys: |
             starkgram3-thirdparty-windows-
+      - name: Guard against incomplete libraries checkpoint (Windows)
+        shell: pwsh
+        run: |
+          # Run #24 failure: qt bucket (7.05GB source tree) was evicted from
+          # the 10GB repo cache quota and the Qt install prefix Qt-6.12.0 /
+          # local / cache_keys were in no bucket at all, so build-windows
+          # configured without Qt. If a restored checkpoint is incomplete,
+          # drop the affected stage keys so prepare.py rebuilds those stages
+          # instead of skipping them into a broken tree.
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          $qtConfig = Get-ChildItem "$libs\Qt-6.12.0" -Recurse -Filter Qt6Config.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
+          Write-Host "Qt6Config.cmake: $($qtConfig.FullName)"
+          if (-not $qtConfig -and (Test-Path "$libs\cache_keys\qt_6.12.0")) {
+            Write-Host "Qt install prefix missing but qt stage key present: clearing key to force Qt rebuild"
+            Remove-Item "$libs\cache_keys\qt_6.12.0" -Force
+          }
+          if (-not (Test-Path "$libs\local") -and (Test-Path "$libs\cache_keys")) {
+            Write-Host "Libraries/win64/local missing: clearing all stage keys to force full prepare"
+            Get-ChildItem "$libs\cache_keys" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+          }
+          if (Test-Path $libs) { Get-ChildItem $libs -Directory | Select-Object -ExpandProperty Name }
       - name: Submodules (Windows)
         shell: pwsh
         run: |
@@ -599,6 +691,44 @@ jobs:
           # directory without a cache key, and prepare.py then prompts
           # (r)ebuild/(s)kip via msvcrt.getch(), hanging the whole slice.
           & ci/run-sliced.ps1 -Minutes 300 -WorkingDirectory "$env:RUNNER_TEMP\starkgram-desktop-src" -Command 'Telegram\build\prepare\win.bat silent'
+      - name: Trim libraries checkpoint before save (Windows)
+        if: always()
+        shell: pwsh
+        run: |
+          # Keep the three buckets + ThirdParty under the 10GB repo cache
+          # quota (run #24 saved 11.55GB total and GitHub evicted qt).
+          # The app build needs the Qt-6.12.0 install prefix, not the
+          # qt_6.12.0 source/build tree (7.05GB compressed): empty it but
+          # keep the directory, so prepare.py still skips the Qt stage via
+          # cache_keys; if the key or Qt-6.12.0 is ever missing the guard
+          # step above forces a Qt rebuild. .git dirs and debug symbols
+          # are likewise not needed to skip stages or to link the app.
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          if (Test-Path "$libs\qt_6.12.0") {
+            Get-ChildItem "$libs\qt_6.12.0" -Force -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if (Test-Path $libs) {
+            Get-ChildItem $libs -Directory -Recurse -Force -Filter .git -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            Get-ChildItem $libs -Recurse -File -Include *.pdb,*.ipdb,*.iobj -ErrorAction SilentlyContinue |
+              Remove-Item -Force -ErrorAction SilentlyContinue
+            foreach ($dir in Get-ChildItem $libs -Directory) {
+              $size = (Get-ChildItem $dir.FullName -Recurse -File -ErrorAction SilentlyContinue |
+                Measure-Object Length -Sum).Sum
+              Write-Host ("Libraries/win64/{0}: {1:N0} bytes" -f $dir.Name, $size)
+            }
+          }
+      - name: Verify Qt install prefix (Windows)
+        if: steps.prep.outputs.complete == 'true'
+        shell: pwsh
+        run: |
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          $qtConfig = Get-ChildItem "$libs\Qt-6.12.0" -Recurse -Filter Qt6Config.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $qtConfig) { throw "Qt6Config.cmake not found under $libs\Qt-6.12.0 after prepare" }
+          Write-Host "Qt6Config.cmake: $($qtConfig.FullName)"
+          if (-not (Test-Path "$libs\local")) { throw "Libraries/win64/local missing after prepare" }
+          if (-not (Test-Path "$libs\cache_keys\qt_6.12.0")) { throw "cache_keys/qt_6.12.0 missing after prepare" }
       - name: Checkpoint libraries cache (Windows) - qt
         if: always()
         continue-on-error: true
@@ -606,6 +736,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/Qt-6.12.0
             ${{ runner.temp }}/Libraries/win64/qt6_windows7
           key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
       - name: Checkpoint libraries cache (Windows) - media
@@ -653,6 +784,8 @@ jobs:
             ${{ runner.temp }}/Libraries/win64/tde2e
             ${{ runner.temp }}/Libraries/win64/wallet-engine
             ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+            ${{ runner.temp }}/Libraries/win64/local
+            ${{ runner.temp }}/Libraries/win64/cache_keys
           key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}-prep2
       - name: Checkpoint ThirdParty cache (Windows)
         if: always()
@@ -790,6 +923,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/Qt-6.12.0
             ${{ runner.temp }}/Libraries/win64/qt6_windows7
           key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
@@ -837,6 +971,8 @@ jobs:
             ${{ runner.temp }}/Libraries/win64/tde2e
             ${{ runner.temp }}/Libraries/win64/wallet-engine
             ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+            ${{ runner.temp }}/Libraries/win64/local
+            ${{ runner.temp }}/Libraries/win64/cache_keys
           key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
           restore-keys: |
             starkgram3-libs-windows-core-
@@ -862,6 +998,16 @@ jobs:
             starkgram3-out-windows-
             starkgram2-windows-
             starkgram-windows-
+      - name: Verify Qt install prefix before configure (Windows)
+        shell: pwsh
+        run: |
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          if (Test-Path $libs) { Get-ChildItem $libs -Directory | Select-Object -ExpandProperty Name }
+          $qtConfig = Get-ChildItem "$libs\Qt-6.12.0" -Recurse -Filter Qt6Config.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $qtConfig) {
+            throw "Qt6Config.cmake not found under $libs\Qt-6.12.0 (libraries checkpoint incomplete or evicted); refusing to configure without Qt"
+          }
+          Write-Host "Qt6Config.cmake: $($qtConfig.FullName)"
       - name: Configure Windows app
         shell: pwsh
         run: |
@@ -1045,6 +1191,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/Libraries/win64/qt_6.12.0
+            ${{ runner.temp }}/Libraries/win64/Qt-6.12.0
             ${{ runner.temp }}/Libraries/win64/qt6_windows7
           key: starkgram3-libs-windows-qt-${{ hashFiles('upstream.json') }}-
           restore-keys: |
@@ -1092,6 +1239,8 @@ jobs:
             ${{ runner.temp }}/Libraries/win64/tde2e
             ${{ runner.temp }}/Libraries/win64/wallet-engine
             ${{ runner.temp }}/Libraries/win64/tdesktop_rust
+            ${{ runner.temp }}/Libraries/win64/local
+            ${{ runner.temp }}/Libraries/win64/cache_keys
           key: starkgram3-libs-windows-core-${{ hashFiles('upstream.json') }}-
           restore-keys: |
             starkgram3-libs-windows-core-
@@ -1117,6 +1266,16 @@ jobs:
             starkgram3-out-windows-
             starkgram2-windows-
             starkgram-windows-
+      - name: Verify Qt install prefix before configure (Windows)
+        shell: pwsh
+        run: |
+          $libs = "$env:RUNNER_TEMP\Libraries\win64"
+          if (Test-Path $libs) { Get-ChildItem $libs -Directory | Select-Object -ExpandProperty Name }
+          $qtConfig = Get-ChildItem "$libs\Qt-6.12.0" -Recurse -Filter Qt6Config.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $qtConfig) {
+            throw "Qt6Config.cmake not found under $libs\Qt-6.12.0 (libraries checkpoint incomplete or evicted); refusing to configure without Qt"
+          }
+          Write-Host "Qt6Config.cmake: $($qtConfig.FullName)"
       - name: Configure Windows app
         shell: pwsh
         run: |
